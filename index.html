@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>垂直跳び測定</title>
+<meta name="claude:search" content="スマートフォンのカメラや動画から垂直跳びを自動測定するアプリ。AIの姿勢推定でしゃがみ始め、つま先離地、着地を検出し、跳躍高、滞空時間、離地時間を計算する。複数の選手の記録を管理し、CSVで書き出せる。Vertical jump test, countermovement jump analyzer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 競技会場の計測係 — 簡潔で、数字がすぐ読める
+   IDEA: 計測ボードとバイオメカニクスの力曲線レポート
+   PICTURE: 全幅のカメラステージと、その下の跳躍軌跡グラフ
+   COLOUR and TYPE: 空色の帯、白、インク #10223a、要点はオレンジ / Outfit + Noto Sans JP
+   LAYOUT: 上部に選手と種目、ステージ、大きな結果、タブで記録と選手 */
+:root{color-scheme:light dark;--bg:light-dark(#f4f8fb,#0b1726);--panel:light-dark(#fff,#12233a);--ink:light-dark(#10223a,#e8f1f8);--mute:light-dark(#53657a,#9db2c6);--sky:#4fb3e8;--line:light-dark(#d6e2ec,#24405e);--or:#ff7a1a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+header{background:var(--sky);color:#10223a;padding:16px max(4vw,14px) 0}
+.top{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;max-width:1240px;margin:auto}
+h1{font:700 clamp(24px,4vw,34px)/1.05 Outfit,"Noto Sans JP",sans-serif;margin:0}
+.pick{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+select,input,button{font:inherit;font-size:16px;min-height:44px;border-radius:10px}
+select,input{border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 10px}
+header select{border-color:#10223a33;background:#fff;color:#10223a}
+button{border:0;padding:0 16px;cursor:pointer;background:var(--panel);color:var(--ink);border:1px solid var(--line)}
+button.go{background:var(--or);color:#fff;border-color:var(--or);font-weight:700}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+nav{display:flex;gap:4px;max-width:1240px;margin:14px auto 0}
+nav button{background:transparent;border:0;border-radius:10px 10px 0 0;color:#10223a;font-weight:500}
+nav button[aria-selected=true]{background:var(--bg);color:var(--ink);font-weight:700}
+main{max-width:1240px;margin:auto;padding:18px max(4vw,14px) 48px}
+.grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:18px}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.stage{position:relative;background:#06111d;border-radius:14px;overflow:hidden;aspect-ratio:16/9;max-height:72vh;margin:auto;display:grid;place-items:center}
+.stage canvas{width:100%;height:100%;object-fit:contain;display:block}
+.stage .msg{position:absolute;inset:auto 0 0 0;padding:10px 14px;background:#06111dcc;color:#e8f1f8;font-size:15px}
+.big{position:absolute;inset:0;display:grid;place-items:center;font:700 120px Outfit;color:#fff;text-shadow:0 4px 24px #000a;pointer-events:none}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;border-radius:0}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.res h2,.card h2{font:600 18px/1.2 Outfit,"Noto Sans JP";margin:0 0 10px}
+.hero{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.hero b{font:700 clamp(52px,9vw,84px)/1 Outfit;color:var(--or)}.hero span{font-size:22px;font-weight:700}
+.kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+.kv div{border-top:2px solid var(--line);padding-top:6px}.kv small{display:block;color:var(--mute);font-size:13px}
+.kv strong{font:600 26px/1.2 Outfit;white-space:nowrap}.kv strong i{font:500 14px "Noto Sans JP";font-style:normal;margin-left:3px}
+.kv .key{border-top-color:var(--or)}
+.fig{position:relative;height:220px;margin-top:14px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.ev{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:6px;align-items:center;margin-top:10px;font-size:14px}
+.ev button{min-height:36px;padding:0 10px}.ev .d{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:6px}
+.note{color:var(--mute);font-size:14px}.warn{color:var(--or);font-weight:500;font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:15px}th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}th{font-weight:500;color:var(--mute);font-size:13px}
+.scroll{overflow-x:auto}
+.bests{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-bottom:16px}
+.bests div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.bests b{font:700 30px Outfit;color:var(--or)}
+details{margin-top:14px}summary{cursor:pointer;font-weight:500;min-height:32px}
+ul.tips{margin:6px 0 0;padding-left:1.2em;font-size:15px}
+.hide{display:none!important}
+.prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:8px}.prog i{display:block;height:100%;width:0;background:var(--or)}
+@media(prefers-reduced-motion:no-preference){.prog i{transition:width .2s}}
+</style>
+</head>
+<body>
+<header>
+ <div class="top">
+  <h1>垂直跳び測定</h1>
+  <div class="pick">
+   <label for="ath">選手</label>
+   <select id="ath" aria-label="選手"></select>
+   <select id="jtype" aria-label="跳び方">
+    <option value="CMJ">手を腰（CMJ）</option>
+    <option value="CMJAS">腕振りあり</option>
+   </select>
+  </div>
+ </div>
+ <nav role="tablist">
+  <button role="tab" data-v="m" aria-selected="true">測定</button>
+  <button role="tab" data-v="r" aria-selected="false">記録</button>
+  <button role="tab" data-v="p" aria-selected="false">選手</button>
+ </nav>
+</header>
+
+<main>
+<section id="v-m">
+ <div class="grid">
+  <div>
+   <div class="stage"><canvas id="cv" width="1280" height="720"></canvas><div class="big" id="cd"></div><div class="msg" id="msg">「カメラ」で即時測定、または「動画」で撮影済みの動画を解析します。</div></div>
+   <div class="prog hide" id="pg"><i></i></div>
+   <div class="row">
+    <div class="seg" role="group" aria-label="入力">
+     <button id="mCam" aria-pressed="true">カメラ</button><button id="mFile" aria-pressed="false">動画</button>
+    </div>
+    <button class="go" id="start">測定開始</button>
+    <button id="stop" disabled>停止して解析</button>
+    <button id="flip" title="カメラ切替">前後切替</button>
+    <input type="file" id="file" accept="video/*" class="hide">
+   </div>
+   <div class="row note" id="camInfo"></div>
+   <details>
+    <summary>正確に測るための撮影のコツ</summary>
+    <ul class="tips">
+     <li>スマホを三脚などで固定し、真横から全身（つま先まで）を映します。</li>
+     <li>開始後、合図まで2〜3秒静止します（基準姿勢の記録に使います）。</li>
+     <li>着地は膝を伸ばしたまま、跳んだ場所に戻ります。膝を曲げて着地すると高く出ます。</li>
+     <li>フレームレートが高いほど正確です（30fpsで±4cm、60fpsで±2cm程度）。</li>
+     <li>スロー動画を読み込むときは、下の「スロー倍率」に再生の遅さ（例：240fpsを30fpsで再生なら8）を入れます。</li>
+    </ul>
+    <div class="row"><label for="slow">スロー倍率</label><input id="slow" type="number" min="1" max="16" step="0.5" value="1" style="width:90px"></div>
+   </details>
+  </div>
+  <div class="card res" id="res">
+   <h2 id="resT">結果</h2>
+   <div class="hero"><b id="rH">—</b><span>cm</span></div>
+   <div class="note">滞空時間から計算した跳躍高（h = g·t²/8）</div>
+   <div class="kv">
+    <div class="key"><small>離地時間（しゃがみ始め→つま先離地）</small><strong id="rTT">—</strong></div>
+    <div><small>滞空時間</small><strong id="rFT">—</strong></div>
+    <div><small>沈み込み（しゃがみ始め→最下点）</small><strong id="rEC">—</strong></div>
+    <div><small>伸び上がり（最下点→離地）</small><strong id="rCO">—</strong></div>
+    <div><small>RSImod（跳躍高÷離地時間）</small><strong id="rRSI">—</strong></div>
+    <div><small>解析フレーム</small><strong id="rFPS">—</strong></div>
+   </div>
+   <div class="fig"><svg id="chart" role="img" aria-label="腰とつま先の高さの推移"></svg></div>
+   <div id="evs"></div>
+   <div id="warns"></div>
+  </div>
+ </div>
+</section>
+
+<section id="v-r" class="hide">
+ <div class="bests" id="bests"></div>
+ <div class="card">
+  <div class="row" style="margin-top:0;justify-content:space-between">
+   <h2 style="margin:0">測定記録</h2>
+   <div class="row" style="margin-top:0">
+    <select id="rf" aria-label="選手で絞り込み"></select>
+    <button id="csvCopy">CSVをコピー</button><button id="csvDl">CSVを保存</button>
+   </div>
+  </div>
+  <div class="scroll"><table><thead><tr><th>日時</th><th>選手</th><th>跳び方</th><th>跳躍高</th><th>離地時間</th><th>滞空</th><th>沈み込み</th><th>伸び上がり</th><th>RSImod</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
+  <p class="note" id="rnote">記録はこの端末のブラウザに保存されます。大切な記録はCSVで書き出してください。</p>
+ </div>
+</section>
+
+<section id="v-p" class="hide">
+ <div class="card" style="max-width:640px">
+  <h2>選手</h2>
+  <form id="addF" class="row" style="margin-top:0"><input id="nm" placeholder="名前" required style="flex:1"><button class="go">追加</button></form>
+  <div id="plist"></div>
+ </div>
+</section>
+</main>
+
+<video id="vid" playsinline muted class="hide"></video>
+<script type="module">
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const KEY='vj.v1';
+let S;
+try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!S||!S.athletes)S={athletes:[{id:'a1',name:'選手1'}],records:[],cur:'a1',type:'CMJ'};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const athName=id=>(S.athletes.find(a=>a.id===id)||{name:'(削除済み)'}).name;
+const fmt=(v,d=0)=>v==null||!isFinite(v)?'—':v.toFixed(d);
+
+/* ---------- 画面 ---------- */
+function renderAth(){
+ $('ath').innerHTML=S.athletes.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+ if(!S.athletes.some(a=>a.id===S.cur))S.cur=S.athletes[0]?.id;
+ $('ath').value=S.cur||'';$('jtype').value=S.type||'CMJ';
+ $('rf').innerHTML='<option value="">全員</option>'+S.athletes.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+ $('plist').innerHTML=S.athletes.map(a=>`<div class="row"><input data-ren="${esc(a.id)}" value="${esc(a.name)}" aria-label="名前" style="flex:1"><span class="note">${S.records.filter(r=>r.aid===a.id).length}件</span><button data-del="${esc(a.id)}">削除</button></div>`).join('')||'<p class="note">選手を追加してください。</p>';
+}
+$('ath').onchange=e=>{S.cur=e.target.value;save()};
+$('jtype').onchange=e=>{S.type=e.target.value;save()};
+$('addF').onsubmit=e=>{e.preventDefault();const n=$('nm').value.trim();if(!n)return;const id='a'+Date.now().toString(36);S.athletes.push({id,name:n});S.cur=id;$('nm').value='';save();renderAth()};
+$('plist').addEventListener('change',e=>{const id=e.target.dataset.ren;if(!id)return;const a=S.athletes.find(x=>x.id===id);if(a&&e.target.value.trim()){a.name=e.target.value.trim();save();renderAth()}});
+$('plist').addEventListener('click',e=>{const id=e.target.dataset.del;if(!id)return;
+ if(e.target.dataset.sure!=='1'){e.target.dataset.sure='1';e.target.textContent='本当に削除';return}
+ S.athletes=S.athletes.filter(a=>a.id!==id);if(!S.athletes.length)S.athletes=[{id:'a1',name:'選手1'}];save();renderAth()});
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+ document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-selected',x===b));
+ ['m','r','p'].forEach(v=>$('v-'+v).classList.toggle('hide',v!==b.dataset.v));
+ if(b.dataset.v==='r')renderRecords();if(b.dataset.v==='p')renderAth();
+});
+
+function renderRecords(){
+ const f=$('rf').value;const R=S.records.filter(r=>!f||r.aid===f).sort((a,b)=>b.ts-a.ts);
+ $('tb').innerHTML=R.map(r=>`<tr><td>${esc(new Date(r.ts).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}))}</td><td>${esc(athName(r.aid))}</td><td>${r.type==='CMJAS'?'腕振り':'CMJ'}</td><td><b>${fmt(r.h,1)}</b> cm</td><td>${fmt(r.tt*1000)} ms</td><td>${fmt(r.ft*1000)} ms</td><td>${fmt(r.ec*1000)} ms</td><td>${fmt(r.co*1000)} ms</td><td>${fmt(r.rsi,2)}</td><td><button data-rd="${esc(r.id)}" style="min-height:34px">削除</button></td></tr>`).join('')||'<tr><td colspan="10" style="text-align:left" class="note">まだ記録がありません。</td></tr>';
+ $('bests').innerHTML=S.athletes.map(a=>{const rs=S.records.filter(r=>r.aid===a.id);if(!rs.length)return'';
+  const b=rs.reduce((m,r)=>r.h>m.h?r:m);const last=rs.reduce((m,r)=>r.ts>m.ts?r:m);
+  return`<div><div>${esc(a.name)}</div><b>${fmt(b.h,1)}</b> cm <span class="note">自己ベスト</span><div class="note">最新 ${fmt(last.h,1)} cm ・ 離地 ${fmt(last.tt*1000)} ms ・ ${rs.length}回</div></div>`}).join('');
+}
+$('rf').onchange=renderRecords;
+$('tb').addEventListener('click',e=>{const id=e.target.dataset.rd;if(!id)return;
+ if(e.target.dataset.sure!=='1'){e.target.dataset.sure='1';e.target.textContent='確定';return}
+ S.records=S.records.filter(r=>r.id!==id);save();renderRecords()});
+function csv(){
+ const h=['日時','選手','跳び方','跳躍高cm','離地時間ms','滞空時間ms','沈み込みms','伸び上がりms','RSImod','fps'];
+ const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
+ return [h.join(',')].concat(S.records.slice().sort((a,b)=>a.ts-b.ts).map(r=>[new Date(r.ts).toLocaleString('ja-JP'),athName(r.aid),r.type,fmt(r.h,1),fmt(r.tt*1000),fmt(r.ft*1000),fmt(r.ec*1000),fmt(r.co*1000),fmt(r.rsi,3),fmt(r.fps)].map(q).join(','))).join('\n');
+}
+$('csvCopy').onclick=async()=>{try{await navigator.clipboard.writeText(csv());$('rnote').textContent='CSVをコピーしました。表計算ソフトに貼り付けられます。'}catch(e){$('rnote').textContent='コピーできませんでした。'}};
+$('csvDl').onclick=async()=>{
+ try{const d=window.claude?await window.claude.use('downloads'):null;if(d){await d.save({filename:'vertical_jump.csv',data:new Blob(['\ufeff'+csv()],{type:'text/csv'})});$('rnote').textContent='CSVを保存しました。';return}}catch(e){$('rnote').textContent='保存できませんでした。「CSVをコピー」を使ってください。';return}
+ try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+csv()],{type:'text/csv'}));a.download='vertical_jump.csv';a.click()}catch(e){}
+ $('rnote').textContent='保存されない場合は「CSVをコピー」を使ってください。'};
+
+/* ---------- 姿勢推定 ---------- */
+let PL=null,plLoading=null;
+const msg=t=>$('msg').textContent=t;
+const prog=p=>{$('pg').classList.toggle('hide',p==null);if(p!=null)$('pg').firstChild.style.width=(p*100).toFixed(1)+'%'};
+async function loadPL(){
+ if(PL)return PL;if(plLoading)return plLoading;
+ plLoading=(async()=>{
+  const base=new URL('lib/',location.href).href;
+  msg('AIモデルを読み込んでいます…（初回のみ約19MB）');
+  let r=null;
+  for(const u of[base+'pose_landmarker_full.task','/_blob/00c88171e8c4688b93ca0c9a8be1dd33']){try{const x=await fetch(u);if(x.ok&&!/html/.test(x.headers.get('content-type')||'')){r=x;break}}catch(e){}}
+  if(!r)throw new Error('モデルファイルが見つかりません');
+  const tot=+r.headers.get('content-length')||9.4e6;
+  const rd=r.body.getReader();const parts=[];let got=0;
+  for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;prog(Math.min(1,got/tot))}
+  const buf=new Uint8Array(got);let o=0;for(const p of parts){buf.set(p,o);o+=p.length}
+  const{FilesetResolver,PoseLandmarker}=await import(base+'vision_bundle.mjs');
+  const fs={wasmLoaderPath:base+'vision_wasm_internal.js',wasmBinaryPath:base+'vision_wasm_internal.wasm'};
+  const mk=d=>PoseLandmarker.createFromOptions(fs,{baseOptions:{modelAssetBuffer:buf,delegate:d},runningMode:'IMAGE',numPoses:1,minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5});
+  try{PL=await mk('GPU')}catch(e){PL=await mk('CPU')}
+  prog(null);return PL;
+ })();
+ try{return await plLoading}catch(e){plLoading=null;prog(null);throw e}
+}
+
+/* ---------- 描画 ---------- */
+const cv=$('cv'),cx=cv.getContext('2d');
+const BONES=[[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,29],[29,31],[27,31],[28,30],[30,32],[28,32],[11,12]];
+function draw(src,lm,ground){
+ const w=src.videoWidth||1280,h=src.videoHeight||720;
+ if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;cv.parentElement.style.aspectRatio=w+'/'+h}
+ cx.drawImage(src,0,0,w,h);
+ if(ground!=null){cx.strokeStyle='#4fb3e8';cx.lineWidth=2;cx.setLineDash([10,8]);cx.beginPath();cx.moveTo(0,ground);cx.lineTo(w,ground);cx.stroke();cx.setLineDash([])}
+ if(!lm)return;
+ cx.lineWidth=Math.max(3,w/320);cx.strokeStyle='#ffffffd0';
+ for(const[a,b]of BONES){cx.beginPath();cx.moveTo(lm[a].x*w,lm[a].y*h);cx.lineTo(lm[b].x*w,lm[b].y*h);cx.stroke()}
+ for(const i of[23,24,25,26,27,28,29,30,31,32]){cx.fillStyle=i>=31?'#ff7a1a':'#4fb3e8';cx.beginPath();cx.arc(lm[i].x*w,lm[i].y*h,Math.max(5,w/180),0,7);cx.fill()}
+}
+const feat=(lm,h)=>({hip:(lm[23].y+lm[24].y)/2*h,toe:Math.max(lm[31].y,lm[32].y)*h,ank:(lm[27].y+lm[28].y)/2*h});
+
+/* ---------- 動画から全フレーム抽出 ---------- */
+async function extract(video){
+ const pl=await loadPL();
+ if(video.readyState<2)await new Promise((ok,ng)=>{video.onloadeddata=ok;video.onerror=()=>ng(new Error('動画を読み込めませんでした'))});
+ let rate=.5,F;
+ for(let pass=0;pass<4;pass++){
+  F=[];let cost=0;
+  video.currentTime=0;await new Promise(r=>{video.onseeked=r;setTimeout(r,800)});
+  try{video.playbackRate=rate}catch(e){}
+  const dur=isFinite(video.duration)?video.duration:0;
+  await new Promise(res=>{
+   const cb=(now,md)=>{
+    const t0=performance.now();let lm=null;
+    try{lm=pl.detect(video).landmarks[0]||null}catch(e){}
+    cost+=performance.now()-t0;
+    F.push({t:md.mediaTime,lm});
+    draw(video,lm);if(dur)prog(Math.min(1,md.mediaTime/dur));
+    if(!video.ended&&!video.paused)video.requestVideoFrameCallback(cb);
+   };
+   video.onended=()=>setTimeout(res,50);
+   video.requestVideoFrameCallback(cb);
+   video.play().catch(res);
+  });
+  const d=F.slice(1).map((f,i)=>f.t-F[i].t).filter(x=>x>0).sort((a,b)=>a-b);
+  const dt=d[d.length>>1]||1/30;
+  const miss=d.reduce((s,x)=>s+Math.max(0,Math.round(x/dt)-1),0);
+  F.dt=dt;F.miss=miss;F.vw=video.videoWidth;F.vh=video.videoHeight;
+  if(miss/F.length<=.03||rate<=.07)break;
+  const per=cost/F.length/1000;rate=Math.max(.0625,Math.min(rate/2,.6*dt/per));
+  msg(`解析が追いつかないため、速度を落として再解析します（${(rate*100).toFixed(0)}%）…`);
+ }
+ prog(null);video.pause();
+ return F;
+}
+
+/* ---------- 跳躍の解析 ---------- */
+const med=a=>{const s=a.filter(isFinite).sort((x,y)=>x-y);return s.length?s[s.length>>1]:NaN};
+const med3=a=>a.map((v,i)=>i&&i<a.length-1?[a[i-1],v,a[i+1]].sort((x,y)=>x-y)[1]:v);
+function analyze(F,scale){
+ const fr=F.filter(f=>f.lm);if(fr.length<15)throw new Error('人物を十分に検出できませんでした。全身が映っているか確認してください。');
+ const t=fr.map(f=>f.t/scale),P=fr.map(f=>feat(f.lm,F.vh));
+ const hip=med3(P.map(p=>p.hip)),toe=med3(P.map(p=>p.toe));
+ const L=med(P.map(p=>p.ank-p.hip));const n=t.length;
+ let ap=0;for(let i=1;i<n;i++)if(hip[i]<hip[ap])ap=i;
+ const pre=i=>t[i]<t[ap]-1;let gi=[...Array(n).keys()].filter(pre);if(gi.length<5)gi=[...Array(Math.max(5,n>>2)).keys()];
+ const ground=med(gi.map(i=>toe[i]));const gsd=1.48*med(gi.map(i=>Math.abs(toe[i]-ground)));
+ const thr=Math.max(.03*L,3*gsd);
+ const air=i=>toe[i]<ground-thr;
+ if(!air(ap))throw new Error('跳躍（つま先が地面から離れる動き）を検出できませんでした。');
+ let a=ap;while(a>0&&air(a-1))a--;let b=ap;while(b<n-1&&air(b+1))b++;
+ // 閾値を越えた直後の2点から地面の高さまで外挿して離地・着地の瞬間を推定
+ const cross=(i,j,lo,hi)=>{const v=(toe[j]-toe[i])/(t[j]-t[i]);let x=v?t[i]+(ground-toe[i])/v:t[i];return Math.min(hi,Math.max(lo,x))};
+ const tTO=a>0?cross(a,Math.min(a+1,b),t[a-1],t[a]):t[a];
+ const tLD=b<n-1?cross(b,Math.max(b-1,a),t[b],t[b+1]):t[b];
+ let bot=a;for(let i=a;i>=0&&t[i]>t[a]-1.5;i--)if(hip[i]>hip[bot])bot=i;
+ let si=[...Array(n).keys()].filter(i=>t[i]<t[bot]-.9);if(si.length<5)si=[...Array(Math.max(5,bot>>2)).keys()];
+ const base=med(si.map(i=>hip[i]));const hsd=1.48*med(si.map(i=>Math.abs(hip[i]-base)));
+ const th=Math.max(.02*L,4*hsd),tl=Math.max(1.5*hsd,.005*L);
+ let on=bot;while(on>0&&hip[on]>base+th)on--;while(on>0&&hip[on]>base+tl)on--;
+ return{t,hip,toe,ground,base,L,ev:{on:t[on],bot:t[bot],to:tTO,ld:tLD},dt:F.dt/scale,fps:scale/F.dt,miss:F.miss,frames:fr,scale};
+}
+function metrics(A){
+ const e=A.ev,ft=e.ld-e.to,h=9.81*ft*ft/8*100,tt=e.to-e.on;
+ return{ft,h,tt,ec:e.bot-e.on,co:e.to-e.bot,rsi:tt>0?h/100/tt:NaN};
+}
+const EV=[['on','しゃがみ始め','#4fb3e8'],['bot','最下点','#8a6cf0'],['to','つま先離地','#ff7a1a'],['ld','着地','#2fbf71']];
+let A=null,curRec=null,review=null;
+function showResult(){
+ const m=metrics(A);
+ $('rH').textContent=fmt(m.h,1);
+ const ms=(v)=>`${fmt(v*1000)}<i>ms</i>`;
+ $('rTT').innerHTML=ms(m.tt);$('rFT').innerHTML=ms(m.ft);$('rEC').innerHTML=ms(m.ec);$('rCO').innerHTML=ms(m.co);
+ $('rRSI').innerHTML=`${fmt(m.rsi,2)}<i>m/s</i>`;$('rFPS').innerHTML=`${fmt(A.fps)}<i>fps</i>`;
+ $('resT').textContent=`結果 — ${athName(curRec?.aid)}`;
+ $('evs').innerHTML=EV.map(([k,l,c])=>`<div class="ev"><span><span class="d" style="background:${c}"></span>${l} <span class="note">${fmt((A.ev[k]-A.ev.on)*1000)} ms</span></span><button data-k="${k}" data-s="-1" aria-label="${l}を1フレーム前へ">◀</button><button data-k="${k}" data-s="0">表示</button><button data-k="${k}" data-s="1" aria-label="${l}を1フレーム後へ">▶</button></div>`).join('')+'<p class="note">自動判定がずれているときは ◀ ▶ で1フレームずつ修正できます（記録も更新されます）。</p>';
+ const w=[];
+ if(m.ft<.15||m.ft>1.2)w.push('滞空時間が不自然です。撮影し直すか、判定位置を確認してください。');
+ if(m.tt<.2||m.tt>2.5)w.push('しゃがみ始めの判定が不自然です。開始前に静止していたか確認してください。');
+ if(A.fps<45)w.push(`フレームレートが ${fmt(A.fps)}fps のため誤差が大きめです（±${fmt(9.81*m.ft/4*A.dt*100,1)}cm程度）。`);
+ if(A.miss>0)w.push(`${A.miss}フレームを解析できませんでした。`);
+ $('warns').innerHTML=w.map(x=>`<p class="warn">${esc(x)}</p>`).join('');
+ drawChart();
+ if(curRec){Object.assign(curRec,m);save()}
+}
+const svg=$('chart');
+function drawChart(){
+ if(!A)return;const W=svg.clientWidth,H=svg.clientHeight;if(!W)return;
+ const t0=Math.max(A.t[0],A.ev.on-.6),t1=Math.min(A.t[A.t.length-1],A.ev.ld+.5);
+ const idx=A.t.map((x,i)=>i).filter(i=>A.t[i]>=t0&&A.t[i]<=t1);
+ const hipH=i=>(A.base-A.hip[i])/A.L,toeH=i=>(A.ground-A.toe[i])/A.L;
+ const vals=idx.flatMap(i=>[hipH(i),toeH(i)]);const lo=Math.min(...vals),hi=Math.max(...vals);
+ const X=x=>34+(x-t0)/(t1-t0)*(W-44),Y=v=>H-24-(v-lo)/((hi-lo)||1)*(H-44);
+ const path=f=>'M'+idx.map(i=>X(A.t[i]).toFixed(1)+','+Y(f(i)).toFixed(1)).join('L');
+ let s=`<line x1="34" x2="${W-10}" y1="${Y(0)}" y2="${Y(0)}" stroke="currentColor" opacity=".25"/>`;
+ for(const[k,l,c]of EV){const x=X(A.ev[k]);s+=`<line x1="${x}" x2="${x}" y1="14" y2="${H-24}" stroke="${c}" stroke-width="2"/>`}
+ s+=`<path d="${path(hipH)}" fill="none" stroke="#4fb3e8" stroke-width="2.5"/><path d="${path(toeH)}" fill="none" stroke="#ff7a1a" stroke-width="2.5"/>`;
+ s+=`<text x="36" y="12" font-size="12" fill="currentColor">高さ（相対）</text><text x="${W-10}" y="${H-6}" font-size="12" text-anchor="end" fill="currentColor">時間 ${W>420?'（青：腰 / 橙：つま先）':''}</text>`;
+ svg.innerHTML=s;svg.style.color='var(--mute)';
+}
+const ro=new ResizeObserver(drawChart);ro.observe(svg);
+$('evs').addEventListener('click',async e=>{const k=e.target.dataset.k;if(!k||!A)return;const s=+e.target.dataset.s;
+ if(s){let i=A.t.findIndex(x=>x>=A.ev[k]-1e-6);if(i<0)i=A.t.length-1;i=Math.max(0,Math.min(A.t.length-1,(Math.abs(A.t[i]-A.ev[k])<1e-6?i:(s>0?i-1:i))+s));A.ev[k]=A.t[i];showResult()}
+ if(review){const v=review;v.currentTime=A.ev[k]*A.scale;await new Promise(r=>{v.onseeked=r;setTimeout(r,1500)});
+  const i=A.frames.reduce((b,f,j)=>Math.abs(f.t/A.scale-A.ev[k])<Math.abs(A.frames[b].t/A.scale-A.ev[k])?j:b,0);
+  draw(v,A.frames[i].lm,A.ground);msg(`${EV.find(x=>x[0]===k)[1]}の瞬間（青の点線が地面の基準）`)}
+});
+
+async function runAnalysis(video){
+ try{
+  msg('解析中…フレームごとに姿勢を検出しています');
+  const F=await extract(video);
+  A=analyze(F,Math.max(1,+$('slow').value||1));
+  curRec={id:'r'+Date.now().toString(36),aid:S.cur,type:S.type||'CMJ',ts:Date.now(),fps:A.fps};
+  S.records.push(curRec);review=video;showResult();
+  msg(`解析完了：${athName(S.cur)} ${fmt(metrics(A).h,1)} cm（記録に保存しました）`);
+ }catch(e){msg('解析できませんでした：'+(e.message||e))}
+}
+
+/* ---------- 動画ファイル ---------- */
+const vid=$('vid');
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;stopCam();vid.src=URL.createObjectURL(f);vid.load();runAnalysis(vid);e.target.value=''};
+
+/* ---------- ライブカメラ ---------- */
+let mode='cam',stream=null,facing='environment',rec=null,chunks=[],live=null,raf=0;
+const cam=document.createElement('video');cam.playsInline=true;cam.muted=true;
+function setMode(m){mode=m;$('mCam').setAttribute('aria-pressed',m==='cam');$('mFile').setAttribute('aria-pressed',m==='file');
+ $('start').textContent=m==='cam'?'測定開始':'動画を選ぶ';$('flip').classList.toggle('hide',m!=='cam');$('stop').classList.toggle('hide',m!=='cam');
+ if(m==='cam')openCam();else{stopCam();msg('撮影済みの動画を選ぶと、全フレームを解析します。')}}
+$('mCam').onclick=()=>setMode('cam');$('mFile').onclick=()=>setMode('file');
+function stopCam(){cancelAnimationFrame(raf);raf=0;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}}
+async function openCam(){
+ stopCam();
+ if(!navigator.mediaDevices?.getUserMedia){camFail();return}
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:facing,frameRate:{ideal:60},width:{ideal:1280},height:{ideal:720}}});
+  cam.srcObject=stream;await cam.play();
+  const st=stream.getVideoTracks()[0].getSettings();
+  $('camInfo').textContent=`カメラ：${st.width||'?'}×${st.height||'?'} ・ ${st.frameRate?Math.round(st.frameRate):'?'}fps`;
+  msg('全身（つま先まで）が映るように置いて「測定開始」を押してください。');
+  loadPL().then(()=>msg('準備完了。「測定開始」を押してください。')).catch(e=>msg('AIモデルを読み込めませんでした：'+e.message));
+  preview();
+ }catch(e){camFail(e)}
+}
+function camFail(e){$('camInfo').textContent='';
+ msg('この画面ではカメラを使えません（'+(e?.name||'非対応')+'）。HTTPSで公開したこのアプリをSafariやChromeで開くとライブ測定できます。「動画」モードはここでも使えます。')}
+let lastDet=0,lastLm=null;
+function preview(){
+ raf=requestAnimationFrame(preview);if(!stream){cancelAnimationFrame(raf);raf=0;return}if(!stream||cam.readyState<2)return;
+ const now=performance.now();
+ if(PL&&now-lastDet>80){lastDet=now;try{lastLm=PL.detect(cam).landmarks[0]||null}catch(e){}if(live)liveStep(now,lastLm)}
+ draw(cam,lastLm,live?.ground);
+}
+function liveStep(now,lm){
+ const L=live;const el=(now-L.t0)/1000;
+ if(!lm){if(L.ph==='arm')msg('人物が見つかりません。全身が映るようにしてください。');return}
+ const p=feat(lm,cam.videoHeight);
+ if(L.ph==='base'){L.toes.push(p.toe);L.legs.push(p.ank-p.hip);return}
+ if(L.ground==null){L.ground=med(L.toes);L.L=med(L.legs)}
+ const up=L.ground-p.toe;
+ if(L.ph==='arm'){if(up>.08*L.L){if(++L.k>=2){L.ph='air';msg('跳躍中…')}}else L.k=0;if(el>15)finishLive()}
+ else if(L.ph==='air'&&up<.04*L.L){L.ph='land';L.tl=now;msg('着地を検出しました')}
+ else if(L.ph==='land'&&now-L.tl>1000)finishLive();
+}
+$('start').onclick=async()=>{
+ if(mode==='file'){$('file').click();return}
+ if(!stream){await openCam();if(!stream)return}
+ try{await loadPL()}catch(e){return}
+ if(!raf)preview();
+ const types=['video/mp4','video/webm;codecs=vp9','video/webm'];const mt=types.find(t=>window.MediaRecorder?.isTypeSupported?.(t));
+ try{rec=new MediaRecorder(stream,{mimeType:mt,videoBitsPerSecond:8e6})}catch(e){msg('この端末では録画できません。「動画」モードをお使いください。');return}
+ chunks=[];rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);rec.start();
+ live={t0:performance.now(),ph:'base',toes:[],legs:[],k:0,ground:null};
+ $('start').disabled=true;$('stop').disabled=false;$('flip').disabled=true;
+ msg('そのまま静止してください…');
+ for(const n of[3,2,1]){$('cd').textContent=n;await new Promise(r=>setTimeout(r,800));if(!live)return}
+ $('cd').textContent='';
+ if(live.toes.length<3){msg('人物を検出できません。全身が映るようにしてください。');}
+ live.ph='arm';msg('跳んでください！');
+};
+$('stop').onclick=()=>finishLive();
+function finishLive(){
+ if(!rec||rec.state==='inactive')return;
+ live=null;$('cd').textContent='';$('start').disabled=false;$('stop').disabled=true;$('flip').disabled=false;
+ rec.onstop=()=>{const b=new Blob(chunks,{type:rec.mimeType});const v=document.createElement('video');v.playsInline=true;v.muted=true;v.preload='auto';v.src=URL.createObjectURL(b);v.load();
+  cancelAnimationFrame(raf);raf=0;runAnalysis(v).then(()=>{if(A&&review===v)msg(`${$('msg').textContent} 「表示」で各瞬間を確認できます。次は「測定開始」へ。`)})};
+ rec.stop();
+}
+$('flip').onclick=()=>{facing=facing==='environment'?'user':'environment';openCam()};
+
+window.__vj={analyze,metrics};
+renderAth();setMode('cam');
+}
+</script>
+</body>
+</html>

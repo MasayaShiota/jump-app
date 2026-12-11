@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>垂直跳び測定</title>
-<meta name="claude:search" content="スマートフォンのカメラや動画から垂直跳びを自動測定するアプリ。AIの姿勢推定でしゃがみ始め、つま先離地、着地を検出し、跳躍高、滞空時間、離地時間を計算する。複数の選手の記録を管理し、CSVで書き出せる。Vertical jump test, countermovement jump analyzer.">
+<meta name="claude:search" content="スマートフォンのカメラや動画から垂直跳びを自動測定するアプリ。AIの姿勢推定でしゃがみ始め、つま先離地、着地を検出し、跳躍高、滞空時間、離地時間を計算する。ドロップジャンプとリバウンドジャンプでは接地時間と跳躍高、DJ指数やRJ指数も測れる。複数の選手の記録を管理し、CSVで書き出せる。Vertical jump test, countermovement jump, drop jump and rebound jump analyzer.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -54,10 +54,10 @@ main{max-width:1240px;margin:auto;padding:18px max(4vw,14px) 48px}
 .ev button{min-height:36px;padding:0 10px}.ev .d{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:6px}
 .note{color:var(--mute);font-size:14px}.warn{color:var(--or);font-weight:500;font-size:14px}
 table{width:100%;border-collapse:collapse;font-size:15px}th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
-th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}th{font-weight:500;color:var(--mute);font-size:13px}
+th:first-child,td:first-child,th:nth-child(2),td:nth-child(2),#tb td:nth-child(3),#tb td:nth-child(8){text-align:left}th{font-weight:500;color:var(--mute);font-size:13px}
 .scroll{overflow-x:auto}
 .bests{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-bottom:16px}
-.bests div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.bests>div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
 .bests b{font:700 30px Outfit;color:var(--or)}
 details{margin-top:14px}summary{cursor:pointer;font-weight:500;min-height:32px}
 ul.tips{margin:6px 0 0;padding-left:1.2em;font-size:15px}
@@ -76,7 +76,10 @@ ul.tips{margin:6px 0 0;padding-left:1.2em;font-size:15px}
    <select id="jtype" aria-label="跳び方">
     <option value="CMJ">手を腰（CMJ）</option>
     <option value="CMJAS">腕振りあり</option>
+    <option value="DJ">ドロップジャンプ</option>
+    <option value="RJ">リバウンドジャンプ</option>
    </select>
+   <label id="boxL" class="hide">台 <input id="box" type="number" min="5" max="120" step="5" value="30" style="width:76px" aria-label="台の高さ"> cm</label>
   </div>
  </div>
  <nav role="tablist">
@@ -107,6 +110,8 @@ ul.tips{margin:6px 0 0;padding-left:1.2em;font-size:15px}
     <ul class="tips">
      <li>スマホを三脚などで固定し、真横から全身（つま先まで）を映します。</li>
      <li>開始後、合図まで2〜3秒静止します（基準姿勢の記録に使います）。</li>
+     <li>ドロップジャンプ：台と着地点の両方を画面に入れます。台から片足を前に出して落ちるように降り（跳び降りない）、両足で着地したらすぐに高く跳びます。</li>
+     <li>リバウンドジャンプ：手を腰に当て、その場で5〜6回連続して「接地を短く、高く」跳びます。最初の1回は記録から除外します。終わったら静止します。</li>
      <li>着地は膝を伸ばしたまま、跳んだ場所に戻ります。膝を曲げて着地すると高く出ます。</li>
      <li>フレームレートが高いほど正確です（30fpsで±4cm、60fpsで±2cm程度）。</li>
      <li>スロー動画を読み込むときは、下の「スロー倍率」に再生の遅さ（例：240fpsを30fpsで再生なら8）を入れます。</li>
@@ -117,15 +122,9 @@ ul.tips{margin:6px 0 0;padding-left:1.2em;font-size:15px}
   <div class="card res" id="res">
    <h2 id="resT">結果</h2>
    <div class="hero"><b id="rH">—</b><span>cm</span></div>
-   <div class="note">滞空時間から計算した跳躍高（h = g·t²/8）</div>
-   <div class="kv">
-    <div class="key"><small>離地時間（しゃがみ始め→つま先離地）</small><strong id="rTT">—</strong></div>
-    <div><small>滞空時間</small><strong id="rFT">—</strong></div>
-    <div><small>沈み込み（しゃがみ始め→最下点）</small><strong id="rEC">—</strong></div>
-    <div><small>伸び上がり（最下点→離地）</small><strong id="rCO">—</strong></div>
-    <div><small>RSImod（跳躍高÷離地時間）</small><strong id="rRSI">—</strong></div>
-    <div><small>解析フレーム</small><strong id="rFPS">—</strong></div>
-   </div>
+   <div class="note" id="rHN">滞空時間から計算した跳躍高（h = g·t²/8）</div>
+   <div class="kv" id="kv"></div>
+   <div class="scroll" id="reps"></div>
    <div class="fig"><svg id="chart" role="img" aria-label="腰とつま先の高さの推移"></svg></div>
    <div id="evs"></div>
    <div id="warns"></div>
@@ -143,7 +142,7 @@ ul.tips{margin:6px 0 0;padding-left:1.2em;font-size:15px}
     <button id="csvCopy">CSVをコピー</button><button id="csvDl">CSVを保存</button>
    </div>
   </div>
-  <div class="scroll"><table><thead><tr><th>日時</th><th>選手</th><th>跳び方</th><th>跳躍高</th><th>離地時間</th><th>滞空</th><th>沈み込み</th><th>伸び上がり</th><th>RSImod</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
+  <div class="scroll"><table><thead><tr><th>日時</th><th>選手</th><th style="text-align:left">種目</th><th>跳躍高</th><th>離地・接地時間</th><th>滞空</th><th>指数</th><th style="text-align:left">補足</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
   <p class="note" id="rnote">記録はこの端末のブラウザに保存されます。大切な記録はCSVで書き出してください。</p>
  </div>
 </section>
@@ -174,12 +173,16 @@ const fmt=(v,d=0)=>v==null||!isFinite(v)?'—':v.toFixed(d);
 function renderAth(){
  $('ath').innerHTML=S.athletes.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
  if(!S.athletes.some(a=>a.id===S.cur))S.cur=S.athletes[0]?.id;
- $('ath').value=S.cur||'';$('jtype').value=S.type||'CMJ';
+ $('ath').value=S.cur||'';$('jtype').value=S.type||'CMJ';syncType();
  $('rf').innerHTML='<option value="">全員</option>'+S.athletes.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
  $('plist').innerHTML=S.athletes.map(a=>`<div class="row"><input data-ren="${esc(a.id)}" value="${esc(a.name)}" aria-label="名前" style="flex:1"><span class="note">${S.records.filter(r=>r.aid===a.id).length}件</span><button data-del="${esc(a.id)}">削除</button></div>`).join('')||'<p class="note">選手を追加してください。</p>';
 }
 $('ath').onchange=e=>{S.cur=e.target.value;save()};
-$('jtype').onchange=e=>{S.type=e.target.value;save()};
+const kindOf=ty=>ty==='DJ'?'dj':ty==='RJ'?'rj':'cmj';
+const TL={CMJ:'CMJ',CMJAS:'CMJ腕振り',DJ:'ドロップ',RJ:'リバウンド'};
+const syncType=()=>{$('boxL').classList.toggle('hide',S.type!=='DJ');$('box').value=S.box||30};
+$('jtype').onchange=e=>{S.type=e.target.value;save();syncType()};
+$('box').onchange=e=>{S.box=+e.target.value||30;save()};
 $('addF').onsubmit=e=>{e.preventDefault();const n=$('nm').value.trim();if(!n)return;const id='a'+Date.now().toString(36);S.athletes.push({id,name:n});S.cur=id;$('nm').value='';save();renderAth()};
 $('plist').addEventListener('change',e=>{const id=e.target.dataset.ren;if(!id)return;const a=S.athletes.find(x=>x.id===id);if(a&&e.target.value.trim()){a.name=e.target.value.trim();save();renderAth()}});
 $('plist').addEventListener('click',e=>{const id=e.target.dataset.del;if(!id)return;
@@ -193,19 +196,26 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
 
 function renderRecords(){
  const f=$('rf').value;const R=S.records.filter(r=>!f||r.aid===f).sort((a,b)=>b.ts-a.ts);
- $('tb').innerHTML=R.map(r=>`<tr><td>${esc(new Date(r.ts).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}))}</td><td>${esc(athName(r.aid))}</td><td>${r.type==='CMJAS'?'腕振り':'CMJ'}</td><td><b>${fmt(r.h,1)}</b> cm</td><td>${fmt(r.tt*1000)} ms</td><td>${fmt(r.ft*1000)} ms</td><td>${fmt(r.ec*1000)} ms</td><td>${fmt(r.co*1000)} ms</td><td>${fmt(r.rsi,2)}</td><td><button data-rd="${esc(r.id)}" style="min-height:34px">削除</button></td></tr>`).join('')||'<tr><td colspan="10" style="text-align:left" class="note">まだ記録がありません。</td></tr>';
+ $('tb').innerHTML=R.map(r=>`<tr><td>${esc(new Date(r.ts).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}))}</td><td>${esc(athName(r.aid))}</td><td>${esc(TL[r.type]||r.type)}</td><td><b>${fmt(r.h,1)}</b> cm</td><td>${kindOf(r.type)==='cmj'?'離地 '+fmt(r.tt*1000):'接地 '+fmt(r.ct*1000)} ms</td><td>${fmt(r.ft*1000)} ms</td><td>${fmt(r.rsi,2)}</td><td>${esc(extra(r))}</td><td><button data-rd="${esc(r.id)}" style="min-height:34px">削除</button></td></tr>`).join('')||'<tr><td colspan="9" style="text-align:left" class="note">まだ記録がありません。</td></tr>';
  $('bests').innerHTML=S.athletes.map(a=>{const rs=S.records.filter(r=>r.aid===a.id);if(!rs.length)return'';
-  const b=rs.reduce((m,r)=>r.h>m.h?r:m);const last=rs.reduce((m,r)=>r.ts>m.ts?r:m);
-  return`<div><div>${esc(a.name)}</div><b>${fmt(b.h,1)}</b> cm <span class="note">自己ベスト</span><div class="note">最新 ${fmt(last.h,1)} cm ・ 離地 ${fmt(last.tt*1000)} ms ・ ${rs.length}回</div></div>`}).join('');
+  const by=k=>rs.filter(r=>kindOf(r.type)===k),line=[];
+  const c=by('cmj');if(c.length){const b=c.reduce((m,r)=>r.h>m.h?r:m);line.push(`<div><span class="note">CMJ 自己ベスト</span><br><b>${fmt(b.h,1)}</b> cm</div>`)}
+  for(const[k,l]of[['dj','DJ指数'],['rj','RJ指数']]){const x=by(k);if(!x.length)continue;const b=x.reduce((m,r)=>r.rsi>m.rsi?r:m);
+   line.push(`<div><span class="note">${l} 自己ベスト</span><br><b>${fmt(b.rsi,2)}</b> <span class="note">${fmt(b.h,1)} cm ・ 接地 ${fmt(b.ct*1000)} ms</span></div>`)}
+  return`<div><div><strong>${esc(a.name)}</strong> <span class="note">${rs.length}回</span></div>${line.join('')}</div>`}).join('');
 }
 $('rf').onchange=renderRecords;
 $('tb').addEventListener('click',e=>{const id=e.target.dataset.rd;if(!id)return;
  if(e.target.dataset.sure!=='1'){e.target.dataset.sure='1';e.target.textContent='確定';return}
  S.records=S.records.filter(r=>r.id!==id);save();renderRecords()});
+function extra(r){const k=kindOf(r.type);
+ if(k==='cmj')return`沈み込み ${fmt(r.ec*1000)} / 伸び上がり ${fmt(r.co*1000)} ms`;
+ if(k==='dj')return r.box?`台 ${r.box} cm`:'';
+ return`${r.n}回 平均 ${fmt(r.mh,1)} cm・接地 ${fmt(r.mct*1000)} ms・指数 ${fmt(r.mrsi,2)}`}
 function csv(){
- const h=['日時','選手','跳び方','跳躍高cm','離地時間ms','滞空時間ms','沈み込みms','伸び上がりms','RSImod','fps'];
+ const h=['日時','選手','種目','跳躍高cm','離地時間ms','接地時間ms','滞空時間ms','沈み込みms','伸び上がりms','指数(RSImod/DJ/RJ)','台の高さcm','RJ回数','RJ平均跳躍高cm','RJ平均接地ms','RJ平均指数','RJ各回(跳躍高cm/接地ms)','fps'];
  const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
- return [h.join(',')].concat(S.records.slice().sort((a,b)=>a.ts-b.ts).map(r=>[new Date(r.ts).toLocaleString('ja-JP'),athName(r.aid),r.type,fmt(r.h,1),fmt(r.tt*1000),fmt(r.ft*1000),fmt(r.ec*1000),fmt(r.co*1000),fmt(r.rsi,3),fmt(r.fps)].map(q).join(','))).join('\n');
+ return [h.join(',')].concat(S.records.slice().sort((a,b)=>a.ts-b.ts).map(r=>[new Date(r.ts).toLocaleString('ja-JP'),athName(r.aid),TL[r.type]||r.type,fmt(r.h,1),fmt(r.tt*1000),fmt(r.ct*1000),fmt(r.ft*1000),fmt(r.ec*1000),fmt(r.co*1000),fmt(r.rsi,3),r.box??'',r.n??'',fmt(r.mh,1),fmt(r.mct*1000),fmt(r.mrsi,3),(r.reps||[]).map(x=>fmt(x.h,1)+'/'+fmt(x.ct*1000)).join(' '),fmt(r.fps)].map(v=>v==='—'?'':v).map(q).join(','))).join('\n');
 }
 $('csvCopy').onclick=async()=>{try{await navigator.clipboard.writeText(csv());$('rnote').textContent='CSVをコピーしました。表計算ソフトに貼り付けられます。'}catch(e){$('rnote').textContent='コピーできませんでした。'}};
 $('csvDl').onclick=async()=>{
@@ -312,26 +322,75 @@ function analyze(F,scale){
  const base=med(si.map(i=>hip[i]));const hsd=1.48*med(si.map(i=>Math.abs(hip[i]-base)));
  const th=Math.max(.02*L,4*hsd),tl=Math.max(1.5*hsd,.005*L);
  let on=bot;while(on>0&&hip[on]>base+th)on--;while(on>0&&hip[on]>base+tl)on--;
- return{t,hip,toe,ground,base,L,ev:{on:t[on],bot:t[bot],to:tTO,ld:tLD},dt:F.dt/scale,fps:scale/F.dt,miss:F.miss,frames:fr,scale};
+ return{kind:'cmj',evl:EV,t,hip,toe,ground,base,L,ev:{on:t[on],bot:t[bot],to:tTO,ld:tLD},dt:F.dt/scale,fps:scale/F.dt,miss:F.miss,frames:fr,scale};
 }
 function metrics(A){
  const e=A.ev,ft=e.ld-e.to,h=9.81*ft*ft/8*100,tt=e.to-e.on;
  return{ft,h,tt,ec:e.bot-e.on,co:e.to-e.bot,rsi:tt>0?h/100/tt:NaN};
 }
 const EV=[['on','しゃがみ始め','#4fb3e8'],['bot','最下点','#8a6cf0'],['to','つま先離地','#ff7a1a'],['ld','着地','#2fbf71']];
+/* ドロップジャンプ・リバウンドジャンプ：つま先が床から浮いている区間（滞空）を切り出す */
+function analyzeRuns(F,scale,kind){
+ const fr=F.filter(f=>f.lm);if(fr.length<15)throw new Error('人物を十分に検出できませんでした。全身が映っているか確認してください。');
+ const t=fr.map(f=>f.t/scale),P=fr.map(f=>feat(f.lm,F.vh));
+ const hip=med3(P.map(p=>p.hip)),toe=med3(P.map(p=>p.toe));
+ const L=med(P.map(p=>p.ank-p.hip)),n=t.length;
+ // 床の高さ：つま先が最も低い位置にある区間（台の上や滞空中は除かれる）
+ const srt=toe.filter(isFinite).sort((x,y)=>x-y),g95=srt[Math.floor(srt.length*.95)];
+ const gi=[...Array(n).keys()].filter(i=>Math.abs(toe[i]-g95)<.05*L);
+ const ground=med(gi.map(i=>toe[i])),gsd=1.48*med(gi.map(i=>Math.abs(toe[i]-ground)));
+ const thr=Math.max(.03*L,3*gsd),air=i=>toe[i]<ground-thr;
+ let runs=[];for(let i=0;i<n;){if(air(i)){let j=i;while(j<n-1&&air(j+1))j++;runs.push([i,j]);i=j+1}else i++}
+ runs=runs.filter(([a,b])=>a===0||(b>a&&t[b]-t[a]>=.05));
+ const cross=(i,j,lo,hi)=>{const v=(toe[j]-toe[i])/(t[j]-t[i]);let x=v?t[i]+(ground-toe[i])/v:t[i];return Math.min(hi,Math.max(lo,x))};
+ const fl=runs.map(([a,b])=>({to:a>0?cross(a,Math.min(a+1,b),t[a-1],t[a]):null,ld:b<n-1?cross(b,Math.max(b-1,a),t[b],t[b+1]):null}));
+ const ev={},evl=[];
+ if(kind==='dj'){
+  let j=fl.findIndex((f,j)=>f.ld!=null&&fl[j+1]?.to!=null&&fl[j+1]?.ld!=null&&fl[j+1].to-f.ld<1);
+  if(j<0)throw new Error('台からの着地と、その後のジャンプを検出できませんでした。台と着地点が両方映っているか確認してください。');
+  ev.td=fl[j].ld;ev.to=fl[j+1].to;ev.ld=fl[j+1].ld;
+  evl.push(['td','接地（台から着地）','#2fbf71'],['to','つま先離地','#ff7a1a'],['ld','着地','#8a6cf0']);
+ }else{
+  fl.forEach((f,j)=>{if(f.to!=null){ev['to'+j]=f.to;evl.push(['to'+j,j?`離地${j}`:'最初の離地','#ff7a1a'])}
+   if(f.ld!=null){ev['ld'+j]=f.ld;evl.push(['ld'+j,j===fl.length-1?'最終着地':`接地${j+1}`,'#2fbf71'])}});
+  if(!rjReps(ev).length)throw new Error('連続ジャンプを検出できませんでした。2回以上続けて跳んでください。');
+ }
+ const base=med(gi.map(i=>hip[i]));
+ return{kind,t,hip,toe,ground,base,L,ev,evl,dt:F.dt/scale,fps:scale/F.dt,miss:F.miss,frames:fr,scale};
+}
+const H=ft=>9.81*ft*ft/8*100;
+function rjReps(ev){const r=[];for(let k=1;ev['to'+k]!=null||ev['ld'+k]!=null;k++){
+ if(ev['ld'+(k-1)]==null||ev['to'+k]==null||ev['ld'+k]==null)continue;
+ const ct=ev['to'+k]-ev['ld'+(k-1)],ft=ev['ld'+k]-ev['to'+k],h=H(ft);r.push({k,ct,ft,h,rsi:ct>0?h/100/ct:NaN})}return r}
+function metricsAny(A){
+ if(A.kind==='dj'){const e=A.ev,ct=e.to-e.td,ft=e.ld-e.to,h=H(ft);return{ct,ft,h,rsi:ct>0?h/100/ct:NaN}}
+ if(A.kind==='rj'){const reps=rjReps(A.ev);if(!reps.length)return{reps,n:0,h:NaN,ct:NaN,ft:NaN,rsi:NaN};
+  const b=reps.reduce((m,r)=>r.rsi>m.rsi?r:m),av=f=>reps.reduce((s,r)=>s+r[f],0)/reps.length;
+  return{reps,n:reps.length,best:b.k,h:b.h,ct:b.ct,ft:b.ft,rsi:b.rsi,mh:av('h'),mct:av('ct'),mrsi:av('rsi')}}
+ return metrics(A)}
 let A=null,curRec=null,review=null;
 function showResult(){
- const m=metrics(A);
+ const m=metricsAny(A),k=A.kind;
+ const ms=v=>`${fmt(v*1000)}<i>ms</i>`,ix=v=>`${fmt(v,2)}<i>m/s</i>`,fp=`${fmt(A.fps)}<i>fps</i>`;
  $('rH').textContent=fmt(m.h,1);
- const ms=(v)=>`${fmt(v*1000)}<i>ms</i>`;
- $('rTT').innerHTML=ms(m.tt);$('rFT').innerHTML=ms(m.ft);$('rEC').innerHTML=ms(m.ec);$('rCO').innerHTML=ms(m.co);
- $('rRSI').innerHTML=`${fmt(m.rsi,2)}<i>m/s</i>`;$('rFPS').innerHTML=`${fmt(A.fps)}<i>fps</i>`;
- $('resT').textContent=`結果 — ${athName(curRec?.aid)}`;
- $('evs').innerHTML=EV.map(([k,l,c])=>`<div class="ev"><span><span class="d" style="background:${c}"></span>${l} <span class="note">${fmt((A.ev[k]-A.ev.on)*1000)} ms</span></span><button data-k="${k}" data-s="-1" aria-label="${l}を1フレーム前へ">◀</button><button data-k="${k}" data-s="0">表示</button><button data-k="${k}" data-s="1" aria-label="${l}を1フレーム後へ">▶</button></div>`).join('')+'<p class="note">自動判定がずれているときは ◀ ▶ で1フレームずつ修正できます（記録も更新されます）。</p>';
+ $('rHN').textContent=k==='rj'?`RJ指数が最も高かった回（${m.best!=null?m.best+1:'—'}回目）の跳躍高。最初の1回は除外`:k==='dj'?'リバウンドの滞空時間から計算した跳躍高（h = g·t²/8）':'滞空時間から計算した跳躍高（h = g·t²/8）';
+ const it=k==='dj'?[['接地時間（台から着地→つま先離地）',ms(m.ct),1],['DJ指数（跳躍高m÷接地時間s）',ix(m.rsi)],['滞空時間',ms(m.ft)],['台の高さ',`${esc(curRec?.box??'—')}<i>cm</i>`],['解析フレーム',fp]]
+  :k==='rj'?[['接地時間（最高指数の回）',ms(m.ct),1],['RJ指数（最高）',ix(m.rsi)],['平均 跳躍高',`${fmt(m.mh,1)}<i>cm</i>`],['平均 接地時間',ms(m.mct)],['平均 RJ指数',ix(m.mrsi)],['回数 ・ 解析フレーム',`${m.n}<i>回</i> ${fp}`]]
+  :[['離地時間（しゃがみ始め→つま先離地）',ms(m.tt),1],['滞空時間',ms(m.ft)],['沈み込み（しゃがみ始め→最下点）',ms(m.ec)],['伸び上がり（最下点→離地）',ms(m.co)],['RSImod（跳躍高÷離地時間）',ix(m.rsi)],['解析フレーム',fp]];
+ $('kv').innerHTML=it.map(([l,v,key])=>`<div${key?' class="key"':''}><small>${l}</small><strong>${v}</strong></div>`).join('');
+ $('reps').innerHTML=k==='rj'?`<table style="margin-top:12px"><thead><tr><th>回</th><th>接地時間</th><th>跳躍高</th><th>滞空</th><th>RJ指数</th></tr></thead><tbody>${m.reps.map(r=>`<tr${r.k===m.best?' style="color:var(--or);font-weight:700"':''}><td>${r.k+1}回目</td><td>${fmt(r.ct*1000)} ms</td><td>${fmt(r.h,1)} cm</td><td>${fmt(r.ft*1000)} ms</td><td>${fmt(r.rsi,2)}</td></tr>`).join('')}</tbody></table>`:'';
+ const t0=A.ev[A.evl[0][0]];
+ $('evs').innerHTML=A.evl.map(([q,l,c])=>`<div class="ev"><span><span class="d" style="background:${c}"></span>${l} <span class="note">${fmt((A.ev[q]-t0)*1000)} ms</span></span><button data-k="${q}" data-s="-1" aria-label="${l}を1フレーム前へ">◀</button><button data-k="${q}" data-s="0">表示</button><button data-k="${q}" data-s="1" aria-label="${l}を1フレーム後へ">▶</button></div>`).join('')+'<p class="note">自動判定がずれているときは ◀ ▶ で1フレームずつ修正できます（記録も更新されます）。</p>';
  const w=[];
- if(m.ft<.15||m.ft>1.2)w.push('滞空時間が不自然です。撮影し直すか、判定位置を確認してください。');
- if(m.tt<.2||m.tt>2.5)w.push('しゃがみ始めの判定が不自然です。開始前に静止していたか確認してください。');
- if(A.fps<45)w.push(`フレームレートが ${fmt(A.fps)}fps のため誤差が大きめです（±${fmt(9.81*m.ft/4*A.dt*100,1)}cm程度）。`);
+ if(k==='cmj'){
+  if(m.ft<.15||m.ft>1.2)w.push('滞空時間が不自然です。撮影し直すか、判定位置を確認してください。');
+  if(m.tt<.2||m.tt>2.5)w.push('しゃがみ始めの判定が不自然です。開始前に静止していたか確認してください。');
+ }else{
+  if(m.ft<.1||m.ft>1.2)w.push('滞空時間が不自然です。判定位置を確認してください。');
+  if(k==='dj'&&m.ct>.5)w.push('接地時間が0.5秒を超えています。着地後すぐに跳べていないか、判定がずれている可能性があります。');
+  if(k==='rj'&&m.reps.some(r=>r.ct>.5))w.push('接地時間が0.5秒を超える回があります。連続ジャンプが途切れた可能性があります。');
+ }
+ if(A.fps<45)w.push(`フレームレートが ${fmt(A.fps)}fps のため誤差が大きめです（跳躍高 ±${fmt(9.81*m.ft/4*A.dt*100,1)}cm、接地・離地時間 ±${fmt(A.dt*1000)}ms程度）。`);
  if(A.miss>0)w.push(`${A.miss}フレームを解析できませんでした。`);
  $('warns').innerHTML=w.map(x=>`<p class="warn">${esc(x)}</p>`).join('');
  drawChart();
@@ -340,14 +399,14 @@ function showResult(){
 const svg=$('chart');
 function drawChart(){
  if(!A)return;const W=svg.clientWidth,H=svg.clientHeight;if(!W)return;
- const t0=Math.max(A.t[0],A.ev.on-.6),t1=Math.min(A.t[A.t.length-1],A.ev.ld+.5);
+ const et=A.evl.map(e=>A.ev[e[0]]),t0=Math.max(A.t[0],Math.min(...et)-(A.kind==='cmj'?.6:.4)),t1=Math.min(A.t[A.t.length-1],Math.max(...et)+.4);
  const idx=A.t.map((x,i)=>i).filter(i=>A.t[i]>=t0&&A.t[i]<=t1);
  const hipH=i=>(A.base-A.hip[i])/A.L,toeH=i=>(A.ground-A.toe[i])/A.L;
  const vals=idx.flatMap(i=>[hipH(i),toeH(i)]);const lo=Math.min(...vals),hi=Math.max(...vals);
  const X=x=>34+(x-t0)/(t1-t0)*(W-44),Y=v=>H-24-(v-lo)/((hi-lo)||1)*(H-44);
  const path=f=>'M'+idx.map(i=>X(A.t[i]).toFixed(1)+','+Y(f(i)).toFixed(1)).join('L');
  let s=`<line x1="34" x2="${W-10}" y1="${Y(0)}" y2="${Y(0)}" stroke="currentColor" opacity=".25"/>`;
- for(const[k,l,c]of EV){const x=X(A.ev[k]);s+=`<line x1="${x}" x2="${x}" y1="14" y2="${H-24}" stroke="${c}" stroke-width="2"/>`}
+ for(const[k,l,c]of A.evl){const x=X(A.ev[k]);s+=`<line x1="${x}" x2="${x}" y1="14" y2="${H-24}" stroke="${c}" stroke-width="2"/>`}
  s+=`<path d="${path(hipH)}" fill="none" stroke="#4fb3e8" stroke-width="2.5"/><path d="${path(toeH)}" fill="none" stroke="#ff7a1a" stroke-width="2.5"/>`;
  s+=`<text x="36" y="12" font-size="12" fill="currentColor">高さ（相対）</text><text x="${W-10}" y="${H-6}" font-size="12" text-anchor="end" fill="currentColor">時間 ${W>420?'（青：腰 / 橙：つま先）':''}</text>`;
  svg.innerHTML=s;svg.style.color='var(--mute)';
@@ -357,17 +416,19 @@ $('evs').addEventListener('click',async e=>{const k=e.target.dataset.k;if(!k||!A
  if(s){let i=A.t.findIndex(x=>x>=A.ev[k]-1e-6);if(i<0)i=A.t.length-1;i=Math.max(0,Math.min(A.t.length-1,(Math.abs(A.t[i]-A.ev[k])<1e-6?i:(s>0?i-1:i))+s));A.ev[k]=A.t[i];showResult()}
  if(review){const v=review;v.currentTime=A.ev[k]*A.scale;await new Promise(r=>{v.onseeked=r;setTimeout(r,1500)});
   const i=A.frames.reduce((b,f,j)=>Math.abs(f.t/A.scale-A.ev[k])<Math.abs(A.frames[b].t/A.scale-A.ev[k])?j:b,0);
-  draw(v,A.frames[i].lm,A.ground);msg(`${EV.find(x=>x[0]===k)[1]}の瞬間（青の点線が地面の基準）`)}
+  draw(v,A.frames[i].lm,A.ground);msg(`${A.evl.find(x=>x[0]===k)[1]}の瞬間（青の点線が床の基準）`)}
 });
 
 async function runAnalysis(video){
  try{
   msg('解析中…フレームごとに姿勢を検出しています');
   const F=await extract(video);
-  A=analyze(F,Math.max(1,+$('slow').value||1));
-  curRec={id:'r'+Date.now().toString(36),aid:S.cur,type:S.type||'CMJ',ts:Date.now(),fps:A.fps};
+  const ty=S.type||'CMJ',kd=kindOf(ty),sc=Math.max(1,+$('slow').value||1);
+  A=kd==='cmj'?analyze(F,sc):analyzeRuns(F,sc,kd);
+  curRec={id:'r'+Date.now().toString(36),aid:S.cur,type:ty,ts:Date.now(),fps:A.fps};if(kd==='dj')curRec.box=S.box||30;
   S.records.push(curRec);review=video;showResult();
-  msg(`解析完了：${athName(S.cur)} ${fmt(metrics(A).h,1)} cm（記録に保存しました）`);
+  const mm=metricsAny(A);
+  msg(`解析完了：${athName(S.cur)} ${fmt(mm.h,1)} cm${A.kind==='cmj'?'':` ・ 接地 ${fmt(mm.ct*1000)} ms`}（記録に保存しました）`);
  }catch(e){msg('解析できませんでした：'+(e.message||e))}
 }
 
@@ -407,6 +468,7 @@ function preview(){
 }
 function liveStep(now,lm){
  const L=live;const el=(now-L.t0)/1000;
+ if(L.kind!=='cmj'&&L.ph!=='base'&&lm)return liveRuns(now,lm,el);
  if(!lm){if(L.ph==='arm')msg('人物が見つかりません。全身が映るようにしてください。');return}
  const p=feat(lm,cam.videoHeight);
  if(L.ph==='base'){L.toes.push(p.toe);L.legs.push(p.ank-p.hip);return}
@@ -416,6 +478,16 @@ function liveStep(now,lm){
  else if(L.ph==='air'&&up<.04*L.L){L.ph='land';L.tl=now;msg('着地を検出しました')}
  else if(L.ph==='land'&&now-L.tl>1000)finishLive();
 }
+function liveRuns(now,lm,el){
+ const L=live,p=feat(lm,cam.videoHeight);
+ if(L.floor==null){L.floor=med(L.toes);L.box0=L.floor;L.L=med(L.legs);L.st='g';L.fl=0;L.tl=now}
+ L.floor=Math.max(L.floor,p.toe);L.ground=L.floor;
+ const up=L.floor-p.toe,dropped=L.floor-L.box0>.15*L.L;
+ if(L.st==='g'){if(up>.08*L.L){if(++L.k>=2){L.st='a';L.k=0;if(L.kind==='rj'||dropped){L.fl++;msg(L.kind==='rj'?`連続ジャンプ ${L.fl}回目…`:'跳躍中…')}}}else L.k=0}
+ else if(up<.04*L.L){L.st='g';L.tl=now}
+ const done=L.kind==='dj'?L.fl>=1&&L.st==='g'&&now-L.tl>800:L.fl>=1&&L.st==='g'&&now-L.tl>1200;
+ if(done||el>(L.kind==='rj'?25:15))finishLive();
+}
 $('start').onclick=async()=>{
  if(mode==='file'){$('file').click();return}
  if(!stream){await openCam();if(!stream)return}
@@ -424,13 +496,14 @@ $('start').onclick=async()=>{
  const types=['video/mp4','video/webm;codecs=vp9','video/webm'];const mt=types.find(t=>window.MediaRecorder?.isTypeSupported?.(t));
  try{rec=new MediaRecorder(stream,{mimeType:mt,videoBitsPerSecond:8e6})}catch(e){msg('この端末では録画できません。「動画」モードをお使いください。');return}
  chunks=[];rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);rec.start();
- live={t0:performance.now(),ph:'base',toes:[],legs:[],k:0,ground:null};
+ const kd=kindOf(S.type||'CMJ');
+ live={t0:performance.now(),ph:'base',toes:[],legs:[],k:0,ground:null,kind:kd};
  $('start').disabled=true;$('stop').disabled=false;$('flip').disabled=true;
- msg('そのまま静止してください…');
+ msg(kd==='dj'?'台の上で静止してください…':'そのまま静止してください…');
  for(const n of[3,2,1]){$('cd').textContent=n;await new Promise(r=>setTimeout(r,800));if(!live)return}
  $('cd').textContent='';
  if(live.toes.length<3){msg('人物を検出できません。全身が映るようにしてください。');}
- live.ph='arm';msg('跳んでください！');
+ live.ph='arm';msg(kd==='dj'?'台から降りて、着地したらすぐに跳んでください！':kd==='rj'?'連続で跳んでください！（5〜6回、接地は短く）':'跳んでください！');
 };
 $('stop').onclick=()=>finishLive();
 function finishLive(){
@@ -442,7 +515,7 @@ function finishLive(){
 }
 $('flip').onclick=()=>{facing=facing==='environment'?'user':'environment';openCam()};
 
-window.__vj={analyze,metrics};
+window.__vj={analyze,analyzeRuns,metrics,metricsAny,show:x=>{A=x;curRec=null;showResult()}};
 renderAth();setMode('cam');
 }
 </script>

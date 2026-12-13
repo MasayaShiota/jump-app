@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>スプリント動作 3D解析教材 | Sprint Biomechanics 3D</title>
+<meta name="claude:search" content="スプリント走の加速局面と最高疾走速度局面を3Dマネキンで再生・比較できるバイオメカニクス教材。タイムラインで1サイクルを操作し、関節角度・身体重心・足関節の軌跡を表示し、関節角度をキーフレーム編集してPNG出力できる。Interactive 3D sprint running motion analysis tool for teaching biomechanics, kinematics and coaching.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>/*__CSS__*/</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo" aria-hidden="true"><svg viewBox="0 0 32 32"><circle cx="20" cy="6" r="3.2"/><path d="M18 11l-6 6 4 3-3 8M18 11l4 6 5 1M12 17l-6-1M16 20l6 2 2 6" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <div>
+      <h1>スプリント動作 3D解析教材</h1>
+      <p class="sub">Sprint Biomechanics 3D — 1サイクル（右足接地〜次の右足接地）</p>
+    </div>
+  </div>
+  <div class="modes">
+    <div class="seg" role="group" aria-label="局面">
+      <button data-mode="accel">加速局面<small>Acceleration</small></button>
+      <button data-mode="maxv" class="on">最高疾走速度局面<small>Maximum Velocity</small></button>
+    </div>
+    <div class="seg" role="group" aria-label="観察する脚">
+      <button data-side="R" class="on">右脚の観察<small>Right</small></button>
+      <button data-side="L">左脚の観察<small>Left</small></button>
+    </div>
+    <button class="ghost" id="btnRefs" title="文献・定義">文献・定義</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="viewer" id="viewer">
+    <canvas id="c3d"></canvas>
+    <div id="labels" class="labels"></div>
+    <div class="hud">
+      <div class="hud-phase"><span id="hudPct">0.0</span><small>%</small></div>
+      <div class="hud-txt"><div id="hudMode">最高疾走速度局面</div><div id="hudSub">右脚：支持期</div></div>
+    </div>
+    <div class="hud-r" id="hudCoord">座標系：X 前方 / Y 鉛直上方 / Z 右方</div>
+    <div class="hint">ドラッグ：回転　右ドラッグ/2本指：移動　ホイール/ピンチ：拡大縮小</div>
+  </section>
+
+  <aside class="panel" id="panel">
+    <details open class="card">
+      <summary>現在の局面 <span class="en">Current Phase</span></summary>
+      <div class="phase-box">
+        <div class="phase-name" id="phaseName">—</div>
+        <div class="phase-desc" id="phaseDesc">—</div>
+      </div>
+      <div class="metrics" id="metrics"></div>
+      <table class="angles" id="angleTable"></table>
+    </details>
+
+    <details open class="card">
+      <summary>視点 <span class="en">Camera View</span></summary>
+      <div class="grid4" id="views">
+        <button data-view="right">右側面</button>
+        <button data-view="left">左側面</button>
+        <button data-view="front">正面</button>
+        <button data-view="back">背面</button>
+        <button data-view="rfront">右斜め前</button>
+        <button data-view="lfront">左斜め前</button>
+        <button data-view="top">真上</button>
+        <button data-view="reset" class="accent">リセット</button>
+      </div>
+      <div class="row tight">
+        <label class="chk"><input type="checkbox" id="autoRotate"> 360°自動回転</label>
+        <label class="zoom">拡大・縮小 <input type="range" id="zoom" min="1.6" max="9" step="0.05" value="4.2"></label>
+      </div>
+    </details>
+
+    <details open class="card">
+      <summary>表示設定 <span class="en">Display</span></summary>
+      <div class="toggles" id="toggles"></div>
+    </details>
+
+    <details open class="card">
+      <summary>関節角度の調整 <span class="en">Joint Angle Keyframes</span></summary>
+      <div class="row tight">
+        <div class="seg small" id="editSide">
+          <button data-es="R" class="on">右 Right</button>
+          <button data-es="L">左 Left</button>
+        </div>
+        <span class="note" id="keyNote">現在の局面で値を変更すると、その局面にキーフレームを保存して前後を再補間します。</span>
+      </div>
+      <div id="sliders" class="sliders"></div>
+      <div class="row btns">
+        <button id="btnDelKey">この局面のキーを削除</button>
+        <button id="btnResetJoint">選択関節を初期化</button>
+        <button id="btnResetAll" class="warn">すべて初期設定に戻す</button>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>イベントタイミング <span class="en">Gait Events</span></summary>
+      <p class="note">TD〜MHF は動作のタイミングを決めるアンカーで、変更するとキーフレームを区分線形に再配置します。MVKD・MVP は参照マーカーです。「モデル値」は生成された動作から算出した値です。値はすべて教育用の仮設定であり、実測値ではありません。</p>
+      <table class="events" id="eventTable"></table>
+      <div class="row btns"><button id="btnResetEvents">イベントを初期値に戻す</button></div>
+    </details>
+
+    <details class="card">
+      <summary>画像出力 <span class="en">PNG Export</span></summary>
+      <div class="form">
+        <label>背景
+          <select id="exBg"><option value="transparent">透過 (Transparent)</option><option value="white" selected>白 (White)</option><option value="screen">画面と同じ</option></select>
+        </label>
+        <label>解像度
+          <select id="exRes"><option value="2">高解像度（画面×2）</option><option value="3">高解像度（画面×3）</option><option value="fhd">フルHD 1920×1080</option><option value="4k" selected>4K UHD 3840×2160</option></select>
+        </label>
+        <label class="chk"><input type="checkbox" id="exAngles" checked> 関節角度を含める</label>
+        <label class="chk"><input type="checkbox" id="exAux" checked> 補助線・軌跡を含める（表示中のもの）</label>
+        <label class="chk"><input type="checkbox" id="exShadow" checked> 地面の影を含める</label>
+        <label class="chk"><input type="checkbox" id="exCaption"> 局面情報を左上に記載</label>
+      </div>
+      <p class="note">現在のカメラアングルのまま、操作パネルを除いた3Dモデルのみを出力します。</p>
+      <div class="row btns"><button id="btnExport" class="primary">PNGを保存</button></div>
+    </details>
+
+    <details class="card">
+      <summary>数値の区分 <span class="en">Data Provenance</span></summary>
+      <div id="provMini"></div>
+      <div class="row btns"><button id="btnRefs2">文献・角度定義を開く</button></div>
+    </details>
+  </aside>
+</main>
+
+<footer class="bottom">
+  <div class="controls">
+    <button class="ic" id="btnPrevEv" title="前のイベント">⏮<span>前のイベント</span></button>
+    <button class="ic" id="btnStepB" title="コマ戻し">◀︎❙<span>コマ戻し</span></button>
+    <button class="ic play" id="btnPlay" title="再生 / 一時停止">▶<span>再生</span></button>
+    <button class="ic" id="btnStepF" title="コマ送り">❙▶︎<span>コマ送り</span></button>
+    <button class="ic" id="btnNextEv" title="次のイベント">⏭<span>次のイベント</span></button>
+    <label class="chk"><input type="checkbox" id="loop" checked> ループ</label>
+    <label class="sel">1サイクル
+      <select id="dur"><option>0.5</option><option>1</option><option selected>2</option><option>4</option><option>6</option><option>10</option></select> 秒
+    </label>
+    <label class="sel">コマ幅
+      <select id="stepSize"><option value="0.1">0.1%</option><option value="0.5" selected>0.5%</option><option value="1">1%</option><option value="2">2%</option></select>
+    </label>
+    <div class="pct"><span id="pctBig">0.0</span>%</div>
+  </div>
+  <div class="timeline" id="timeline">
+    <div class="tl-track" id="tlTrack"></div>
+    <div class="tl-keys" id="tlKeys"></div>
+    <div class="tl-events" id="tlEvents"></div>
+    <div class="tl-head" id="tlHead"></div>
+    <input type="range" id="tlRange" min="0" max="100" step="0.1" value="0" aria-label="タイムライン">
+    <div class="tl-scale"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div>
+  </div>
+  <div class="legend">
+    <span><i class="sw r"></i>右脚 支持期</span><span><i class="sw l"></i>左脚 支持期</span><span><i class="sw f"></i>滞空期</span><span><i class="sw k"></i>選択関節のキーフレーム</span>
+  </div>
+  <div class="thumbs" id="thumbs"></div>
+</footer>
+
+<div class="modal" id="modal" hidden>
+  <div class="modal-box">
+    <button class="close" id="modalClose" aria-label="閉じる">×</button>
+    <div id="modalBody"></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="module">/*__JS__*/</script>
+</body>
+</html>

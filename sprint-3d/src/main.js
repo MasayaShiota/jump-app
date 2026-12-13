@@ -693,10 +693,19 @@ function exportPNG() {
       // プレビューを表示（ダウンロードが制限される環境では画像の長押し／右クリックで保存）
       $('#modalBody').innerHTML = `<h2>PNG 出力</h2><p class="note">${w} × ${h} px ・ ${(blob.size / 1048576).toFixed(1)} MB ・ ${bg === 'transparent' ? '背景透過' : bg === 'white' ? '白背景' : '画面と同じ背景'}</p>
         <div class="expv ${bg === 'transparent' ? 'chk' : ''}"><img src="${url}" alt="出力画像"></div>
-        <div class="row btns"><a class="btnlink primary" href="${url}" download="${name}">PNG をダウンロード</a>
-        <span class="note">ダウンロードが始まらない場合は、画像を右クリック（iPad は長押し）して保存してください。</span></div>`;
+        <div class="row btns"><a class="btnlink primary" id="dlLink" href="${url}" download="${name}">PNG を保存</a>
+        <span class="note">保存できない場合は、画像を右クリック（iPad は長押し）して保存してください。</span></div>`;
       $('#modal').hidden = false;
-      try { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { /* 制限環境 */ }
+      const saveFile = () => {
+        if (hostDownloads) {
+          hostDownloads.save({ filename: name, data: blob }).then(() => toast('PNG を保存しました'))
+            .catch(err => { if (err && err.code !== 'declined') toast('この表示環境では保存できません。画像を右クリック／長押しで保存してください'); });
+        } else {
+          const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+        }
+      };
+      $('#dlLink').addEventListener('click', e => { if (hostDownloads) { e.preventDefault(); saveFile(); } });
+      saveFile();
     }, 'image/png');
   };
   img.src = dataURL;
@@ -750,6 +759,9 @@ function openModal() {
 }
 
 let toastT = null;
+// 埋め込み表示（Claude のアーティファクト）ではホスト経由で保存
+let hostDownloads = null;
+try { if (window.claude && typeof window.claude.use === 'function') window.claude.use('downloads').then(d => { hostDownloads = d; }).catch(() => {}); } catch (e) { /* 通常のブラウザ */ }
 function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('show');
   clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600);

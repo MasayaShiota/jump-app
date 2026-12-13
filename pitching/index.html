@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PITCHING BIOMECHANICS 3D</title>
+<meta name="claude:search" content="野球の投球動作を3Dの人体マネキンで再現し、局面・関節角度・運動連鎖・動作タイミングを可視化する教材アプリ。再生やコマ送り、視点切替、関節角度やステップ幅の調整、キネマティックシークエンスのグラフ、残像や軌跡、2モデル比較、画像・動画・CSV出力ができる。Baseball pitching biomechanics 3D viewer, kinematic sequence, motion analysis teaching tool.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>PITCHING BIOMECHANICS 3D</h1>
+    <p>投球動作のメカニズムを可視化する</p>
+  </div>
+  <div class="hctl">
+    <div class="seg" id="handSeg" role="group" aria-label="投球腕">
+      <button data-v="R" aria-pressed="true">右投げ</button><button data-v="L">左投げ</button>
+    </div>
+    <label class="sel"><span>投球スタイル</span>
+      <select id="styleSel"><option value="set">セットポジション</option><option value="windup">ワインドアップ</option><option value="quick">クイックモーション</option></select></label>
+    <label class="sel"><span>アームスロット</span>
+      <select id="slotSel"><option value="over">オーバーハンド</option><option value="tq">スリークォーター</option><option value="side">サイドハンド</option><option value="under">アンダーハンド</option></select></label>
+    <label class="sel"><span>投球環境</span>
+      <select id="envSel"><option value="mound">マウンド</option><option value="flat">平地</option></select></label>
+    <button class="ghostbtn" id="panelToggle" title="右パネルの開閉（3Dを全画面表示）">パネル</button>
+    <button class="ghostbtn" id="fsBtn" title="全画面">全画面</button>
+  </div>
+</header>
+
+<main class="work" id="work">
+  <section class="stage" id="stage">
+    <canvas id="c3d" aria-label="投球動作の3Dモデル"></canvas>
+    <div class="ov ov-tl">
+      <div class="badge" id="dataBadge">教育用合成モデル（実測データではありません）</div>
+      <div class="phasechip" id="phaseChip"><b id="phaseJp">—</b><span id="phaseEn"></span></div>
+      <div class="timechip" id="timeChip"></div>
+    </div>
+    <div class="ov ov-tr" id="viewBar">
+      <button data-view="1b">一塁側</button><button data-view="3b">三塁側</button><button data-view="catcher">捕手側</button><button data-view="second">二塁側</button>
+      <button data-view="top">真上</button><button data-view="arm">投球腕側</button><button data-view="glove">グローブ側</button>
+      <button data-view="frontObl">斜め前方</button><button data-view="backObl">斜め後方</button>
+    </div>
+    <div class="ov ov-bl" id="warnBox" hidden></div>
+    <div class="ov cmp-lab" id="cmpLabA" hidden>A</div>
+    <div class="ov cmp-lab b" id="cmpLabB" hidden>B</div>
+    <div class="ov ov-br hint">ドラッグ：回転　右ドラッグ／2本指：平行移動　ホイール／ピンチ：拡大縮小　関節をクリック：選択</div>
+  </section>
+
+  <aside class="panel" id="panel">
+    <nav class="tabs" id="tabs" role="tablist">
+      <button data-tab="ov" aria-selected="true">概要</button>
+      <button data-tab="jt">関節角度</button>
+      <button data-tab="adj">調整</button>
+      <button data-tab="ks">運動連鎖</button>
+      <button data-tab="disp">表示</button>
+      <button data-tab="cmp">比較</button>
+      <button data-tab="out">出力</button>
+      <button data-tab="doc">資料</button>
+    </nav>
+    <div class="panes">
+      <section class="pane" id="pane-ov">
+        <div class="phasecard">
+          <div class="pc-head"><span class="pc-dot" id="pcDot"></span><div><h2 id="pcJp">—</h2><p id="pcEn"></p></div></div>
+          <dl class="pc-time" id="pcTime"></dl>
+        </div>
+        <div class="evcard" id="evCard" hidden></div>
+        <h3>バイオメカニクス指標 <small>Biomechanical metrics（座標データから算出）</small></h3>
+        <div class="metrics" id="metrics"></div>
+        <h3>関節角度 <small>Joint angles（現在のフレーム）</small></h3>
+        <div class="metrics" id="angleQuick"></div>
+        <h3>モデルの状態 <small>Model status</small></h3>
+        <ul class="qc" id="qcList"></ul>
+      </section>
+      <section class="pane" id="pane-jt" hidden>
+        <p class="note">関節をクリックするか、下のグループを選ぶと、その関節の角度を1°単位で調整できます。変更は現在の時刻に「差分キーフレーム」として保存され、前後の動作は滑らかに再補間されます。</p>
+        <div class="chips" id="jointGroups"></div>
+        <div id="jointRows"></div>
+        <div class="row2">
+          <label class="lbl">影響範囲（前後） <output id="ewOut">60 ms</output></label>
+          <input type="range" id="editWidth" min="20" max="250" step="5" value="60">
+        </div>
+        <h3>保存されたキーフレーム <small>User keyframes</small></h3>
+        <div id="editList" class="editlist"></div>
+        <div class="btnrow"><button id="clearEditsHere">この時刻の編集を削除</button><button id="clearEdits">すべての編集を削除</button></div>
+      </section>
+      <section class="pane" id="pane-adj" hidden><div id="adjBox"></div></section>
+      <section class="pane" id="pane-ks" hidden>
+        <div class="ksbar">
+          <div class="seg sm" id="ksRange"><button data-v="focus" aria-pressed="true">FC前後</button><button data-v="all">全体</button></div>
+          <div class="kslegend" id="ksLegend"></div>
+        </div>
+        <canvas id="ksCanvas" class="kscanvas"></canvas>
+        <p class="note">縦線は現在の再生位置。グラフをクリックするとその時刻の姿勢に移動します。比較モードではモデルBを破線で表示します。</p>
+        <div id="ksTable"></div>
+      </section>
+      <section class="pane" id="pane-disp" hidden><div id="dispBox"></div></section>
+      <section class="pane" id="pane-cmp" hidden><div id="cmpBox"></div></section>
+      <section class="pane" id="pane-out" hidden><div id="outBox"></div></section>
+      <section class="pane" id="pane-doc" hidden><div id="docBox"></div></section>
+    </div>
+  </aside>
+</main>
+
+<footer class="bottom">
+  <div class="ctl">
+    <div class="pbtns">
+      <button id="bPrevEv" title="前のイベント">⏮</button>
+      <button id="bStepB" title="コマ戻し（2 ms）">◀︎❙</button>
+      <button id="bRev" title="逆再生">◀︎</button>
+      <button id="bPlay" class="play" title="再生／一時停止（Space）">▶︎</button>
+      <button id="bStepF" title="コマ送り（2 ms）">❙▶︎</button>
+      <button id="bNextEv" title="次のイベント">⏭</button>
+      <button id="bLoop" class="tog" aria-pressed="true" title="ループ再生">ループ</button>
+      <button id="bA" class="tog" title="区間リピートの開始点">A点</button>
+      <button id="bB" class="tog" title="区間リピートの終了点">B点</button>
+    </div>
+    <label class="sel sm"><span>再生速度</span>
+      <select id="speedSel"><option value="1">実時間</option><option value="0.5">0.5倍</option><option value="0.25" selected>0.25倍</option><option value="0.1">0.1倍</option><option value="0.05">0.05倍</option><option value="0.025">0.025倍</option></select></label>
+    <label class="sel sm"><span>全体の再生時間</span>
+      <select id="durSel"><option value="0">速度で指定</option><option value="3">3秒</option><option value="5">5秒</option><option value="10">10秒</option><option value="15">15秒</option><option value="30">30秒</option></select></label>
+    <div class="seg sm" id="tmodeSeg" role="group" aria-label="時間軸">
+      <button data-v="A" aria-pressed="true">全体 %</button><button data-v="B">FC→BR %</button><button data-v="ms">ms（FC=0）</button>
+    </div>
+    <div class="tread" id="tRead"></div>
+  </div>
+  <div class="timeline" id="timeline">
+    <div class="tl-phases" id="tlPhases"></div>
+    <div class="tl-ab" id="tlAB" hidden></div>
+    <div class="tl-events" id="tlEvents"></div>
+    <div class="tl-head" id="tlHead"></div>
+    <div class="tl-axis" id="tlAxis"></div>
+  </div>
+  <div class="thumbs" id="thumbs"></div>
+</footer>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="dist/app.js"></script>
+</body>
+</html>

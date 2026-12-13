@@ -6,8 +6,8 @@ import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
-import { CHANNELS, CH, EVENT_DEFS, MODES, REFERENCES, PROVENANCE, SEG } from './data.js';
-import { buildRig, createMaterials, applyPose, wpos } from './rig.js';
+import { CHANNELS, CH, EVENT_DEFS, MODES, REFERENCES, PROVENANCE, VALIDATION, SEG } from './data.js';
+import { buildRig, createMaterials, applyPose, wpos, setRigMaterials } from './rig.js';
 import { Motion } from './motion.js';
 
 const $ = s => document.querySelector(s);
@@ -107,15 +107,24 @@ for (const z of [-0.61, 0.61]) {
 scene.add(laneGroup);
 
 // ================= モデル =================
+// モデルA（標準配色）とモデルB（比較用：青灰色系、重ね合わせ時は半透明）
 const mats = createMaterials();
+const matsBsolid = createMaterials({ palette: 'B' });
+const matsBghost = createMaterials({ palette: 'B', opacity: 0.4 });
 const rig = buildRig(true, mats);
+rig.mats = mats;
 scene.add(rig.root);
 const motion = new Motion();
+const rigB = buildRig(true, matsBsolid);
+rigB.mats = matsBsolid;
+rigB.root.visible = false;
+scene.add(rigB.root);
+const motionB = new Motion();
+
+// 比較モードの状態
+const C = { on: false, layout: 'split', sync: true, phaseB: 0, playingB: false, durB: 2, target: 'A', srcB: 'maxv' };
 
 // ================= オーバーレイ =================
-const overlay = new THREE.Group();
-overlay.renderOrder = 10;
-scene.add(overlay);
 const lineMats = [];
 function lineMat(color, width, dashed = false) {
   const m = new LineMaterial({ color, linewidth: width, worldUnits: false, dashed, dashSize: 0.04, gapSize: 0.03, depthTest: false, transparent: true });
@@ -125,70 +134,92 @@ function lineMat(color, width, dashed = false) {
 }
 const JOINT_PTS = ['pelvis', 'hipR', 'hipL', 'kneeR', 'kneeL', 'ankleR', 'ankleL', 'mtpR', 'mtpL', 'toeTipR', 'toeTipL', 'heelR', 'heelL',
   'L5', 'T12', 'C7', 'C1', 'shoulderR', 'shoulderL', 'elbowR', 'elbowL', 'wristR', 'wristL'];
-const jointDots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.016, 12, 10),
-  new THREE.MeshBasicMaterial({ depthTest: false, transparent: true }), JOINT_PTS.length);
-jointDots.renderOrder = 12;
-overlay.add(jointDots);
 const SEG_PAIRS = [['pelvis', 'L5'], ['L5', 'T12'], ['T12', 'C7'], ['C7', 'C1'], ['C1', 'headTop'], ['hipR', 'hipL'], ['shoulderR', 'shoulderL']];
 for (const s of ['R', 'L']) SEG_PAIRS.push(['hip' + s, 'knee' + s], ['knee' + s, 'ankle' + s], ['ankle' + s, 'heel' + s], ['heel' + s, 'mtp' + s], ['ankle' + s, 'mtp' + s], ['mtp' + s, 'toeTip' + s],
   ['shoulder' + s, 'elbow' + s], ['elbow' + s, 'wrist' + s], ['wrist' + s, 'handEnd' + s]);
-const stickGeo = new LineSegmentsGeometry();
-stickGeo.setPositions(new Float32Array(SEG_PAIRS.length * 6));
-stickGeo.setColors(new Float32Array(SEG_PAIRS.length * 6));
-const stickMat = lineMat(0xffffff, 3);
-stickMat.vertexColors = true;
-const stick = new LineSegments2(stickGeo, stickMat);
-stick.renderOrder = 11;
-overlay.add(stick);
-
-function makeTraj(color, width = 2.5) {
-  const g = new LineGeometry();
-  g.setPositions(new Float32Array(6));
-  const l = new Line2(g, lineMat(color, width));
-  l.renderOrder = 11;
-  overlay.add(l);
-  return l;
-}
-const trajAnkle = makeTraj(0xc9a227, 3);
-const trajKnee = makeTraj(0x2d5fa8, 2.5);
-const trajPelvis = makeTraj(0x7b8798, 2.5);
-const trajCom = makeTraj(0x14284b, 1.5);
 
 // 身体重心マーカー（白黒の四分円）
-function comTexture() {
+function comTexture(col) {
   const c = document.createElement('canvas'); c.width = 128; c.height = 64;
   const g = c.getContext('2d');
   g.fillStyle = '#ffffff'; g.fillRect(0, 0, 128, 64);
-  g.fillStyle = '#14284b'; g.fillRect(0, 0, 32, 32); g.fillRect(64, 0, 32, 32); g.fillRect(32, 32, 32, 32); g.fillRect(96, 32, 32, 32);
+  g.fillStyle = col; g.fillRect(0, 0, 32, 32); g.fillRect(64, 0, 32, 32); g.fillRect(32, 32, 32, 32); g.fillRect(96, 32, 32, 32);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
-const comMarker = new THREE.Mesh(new THREE.SphereGeometry(0.034, 32, 16), new THREE.MeshBasicMaterial({ map: comTexture(), depthTest: false, transparent: true }));
-comMarker.renderOrder = 13;
-overlay.add(comMarker);
-const comGround = new THREE.Mesh(new THREE.RingGeometry(0.02, 0.032, 32), new THREE.MeshBasicMaterial({ color: 0xb0412e, depthTest: false, transparent: true, side: THREE.DoubleSide }));
-comGround.rotation.x = -Math.PI / 2; comGround.renderOrder = 12;
-overlay.add(comGround);
-const contactMarker = new THREE.Mesh(new THREE.CircleGeometry(0.022, 24), new THREE.MeshBasicMaterial({ color: 0xc9a227, depthTest: false, transparent: true, side: THREE.DoubleSide }));
-contactMarker.rotation.x = -Math.PI / 2; contactMarker.renderOrder = 12;
-overlay.add(contactMarker);
-function makeSeg(color, width, dashed) {
-  const g = new LineGeometry(); g.setPositions([0, 0, 0, 0, 1, 0]);
-  const l = new Line2(g, lineMat(color, width, dashed)); l.renderOrder = 11; overlay.add(l); return l;
+
+// 補助表示一式（モデルごとに1セット）
+const PAL_A = { obs: 0xc9a227, other: 0x8aa0c4, mid: 0x1f3a68, ankle: 0xc9a227, knee: 0x2d5fa8, pelvis: 0x7b8798, com: 0x14284b, comCss: '#14284b', vline: 0xb0412e, contact: 0xc9a227 };
+const PAL_B = { obs: 0x1c8a8a, other: 0x9cc7c7, mid: 0x2f6f8f, ankle: 0x1c8a8a, knee: 0x5b8fd0, pelvis: 0x6f9fb0, com: 0x2f6f8f, comCss: '#2f6f8f', vline: 0x2f6f8f, contact: 0x1c8a8a };
+function createOverlay(pal) {
+  const O = { pal, group: new THREE.Group() };
+  O.group.renderOrder = 10;
+  scene.add(O.group);
+  O.cObs = new THREE.Color(pal.obs); O.cOther = new THREE.Color(pal.other); O.cMid = new THREE.Color(pal.mid);
+  O.jointDots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.016, 12, 10),
+    new THREE.MeshBasicMaterial({ depthTest: false, transparent: true }), JOINT_PTS.length);
+  O.jointDots.renderOrder = 12;
+  O.group.add(O.jointDots);
+  O.stickGeo = new LineSegmentsGeometry();
+  O.stickGeo.setPositions(new Float32Array(SEG_PAIRS.length * 6));
+  O.stickGeo.setColors(new Float32Array(SEG_PAIRS.length * 6));
+  const stickMat = lineMat(0xffffff, 3);
+  stickMat.vertexColors = true;
+  O.stick = new LineSegments2(O.stickGeo, stickMat);
+  O.stick.renderOrder = 11;
+  O.group.add(O.stick);
+  const makeTraj = (color, width = 2.5) => {
+    const g = new LineGeometry();
+    g.setPositions(new Float32Array(6));
+    const l = new Line2(g, lineMat(color, width));
+    l.renderOrder = 11;
+    O.group.add(l);
+    return l;
+  };
+  O.trajAnkle = makeTraj(pal.ankle, 3);
+  O.trajKnee = makeTraj(pal.knee, 2.5);
+  O.trajPelvis = makeTraj(pal.pelvis, 2.5);
+  O.trajCom = makeTraj(pal.com, 1.5);
+  O.comMarker = new THREE.Mesh(new THREE.SphereGeometry(0.034, 32, 16), new THREE.MeshBasicMaterial({ map: comTexture(pal.comCss), depthTest: false, transparent: true }));
+  O.comMarker.renderOrder = 13;
+  O.group.add(O.comMarker);
+  O.comGround = new THREE.Mesh(new THREE.RingGeometry(0.02, 0.032, 32), new THREE.MeshBasicMaterial({ color: pal.vline, depthTest: false, transparent: true, side: THREE.DoubleSide }));
+  O.comGround.rotation.x = -Math.PI / 2; O.comGround.renderOrder = 12;
+  O.group.add(O.comGround);
+  O.contactMarker = new THREE.Mesh(new THREE.CircleGeometry(0.022, 24), new THREE.MeshBasicMaterial({ color: pal.contact, depthTest: false, transparent: true, side: THREE.DoubleSide }));
+  O.contactMarker.rotation.x = -Math.PI / 2; O.contactMarker.renderOrder = 12;
+  O.group.add(O.contactMarker);
+  const makeSeg = (color, width, dashed) => {
+    const g = new LineGeometry(); g.setPositions([0, 0, 0, 0, 1, 0]);
+    const l = new Line2(g, lineMat(color, width, dashed)); l.renderOrder = 11; O.group.add(l); return l;
+  };
+  O.vline = makeSeg(pal.vline, 2, true);
+  O.hline = makeSeg(pal.vline, 1.5, true);
+  O.cdLine = makeSeg(pal.contact, 3, false); // 重心-接地点の水平距離
+  return O;
 }
-const vline = makeSeg(0xb0412e, 2, true);
-const hline = makeSeg(0xb0412e, 1.5, true);
-const cdLine = makeSeg(0xc9a227, 3, false); // 重心-接地点の水平距離
+const ovA = createOverlay(PAL_A);
+const ovB = createOverlay(PAL_B);
+ovB.group.visible = false;
+const overlay = ovA.group;
+const MA = { id: 'A', rig, motion, ov: ovA };
+const MB = { id: 'B', rig: rigB, motion: motionB, ov: ovB };
+const isSplit = () => C.on && C.layout === 'split';
+const phaseB = () => (C.sync ? S.phase : C.phaseB);
+// 編集対象（比較モードでモデルBを選択しているときはB）
+const EM = () => (C.on && C.target === 'B' ? MB : MA);
+const editPhase = () => (EM() === MB ? phaseB() : S.phase);
 
 // ================= サイズ =================
 function resize() {
   const w = viewer.clientWidth, h = viewer.clientHeight;
   renderer.setSize(w, h, false);
-  camera.aspect = w / h;
+  camera.aspect = isSplit() ? w / 2 / h : w / h;
   camera.updateProjectionMatrix();
   setLineRes(w, h, 1);
 }
 function setLineRes(w, h, scale) {
-  for (const m of lineMats) { m.resolution.set(w, h); m.linewidth = m.userData.baseWidth * scale; }
+  const vw = isSplit() ? w / 2 : w;
+  for (const m of lineMats) { m.resolution.set(vw, h); m.linewidth = m.userData.baseWidth * scale; }
 }
 new ResizeObserver(resize).observe(viewer);
 
@@ -213,18 +244,25 @@ camera.position.set(0, 1.0, 4.2);
 camera.lookAt(controls.target);
 
 // ================= 評価・描画 =================
-let cur = null; // 現在の評価結果
+let cur = null; // 現在の評価結果（モデルA）
+let curB = null; // モデルB
 const tmpM = new THREE.Matrix4();
-const cGold = new THREE.Color(0xc9a227), cNavy = new THREE.Color(0x1f3a68), cGrey = new THREE.Color(0x4b5563), cLight = new THREE.Color(0x8aa0c4);
 
+function poseModel(M, p) {
+  const r = M.motion.evaluate(p);
+  applyPose(M.rig, r.a, r.root);
+  return r;
+}
 function pose(p) {
-  const r = motion.evaluate(p);
-  applyPose(rig, r.a, r.root);
-  // 地面・グリッドのスクロール（トレッドミル座標系）
-  const off = -(motion.L * p / 100);
+  const r = poseModel(MA, p);
+  placeGround(MA, p);
+  return r;
+}
+// 地面・グリッドのスクロール（トレッドミル座標系）
+function placeGround(M, p) {
+  const off = -(M.motion.L * p / 100);
   grid.position.x = mod(off, 0.5) - 0.25;
   laneGroup.position.x = grid.position.x;
-  return r;
 }
 
 function sideOfJoint(name) { return name.endsWith('R') ? 'R' : name.endsWith('L') ? 'L' : null; }
@@ -232,105 +270,152 @@ function sideOfJoint(name) { return name.endsWith('R') ? 'R' : name.endsWith('L'
 function updateHighlight() {
   const obs = S.side;
   const selJ = CH[S.sel]?.joint;
-  for (const [name, mesh] of Object.entries(rig.jointMeshes)) {
-    const sd = sideOfJoint(name);
-    const base = name.replace(/[RL]$/, '');
-    let gold = sd === obs && ['hip', 'knee', 'ankle', 'mtp'].includes(base);
-    if (selJ) {
-      if (selJ === 'thorax' && (base === 'T12' || base === 'C7')) gold = true;
-      else if (selJ === 'pelvis' && base === 'L5') gold = true;
-      else if (base === selJ && (CH[S.sel].shared || sd === S.editSide)) gold = true;
+  for (const M of [MA, MB]) {
+    const mt = M.rig.mats;
+    const editing = EM() === M;
+    for (const [name, mesh] of Object.entries(M.rig.jointMeshes)) {
+      const sd = sideOfJoint(name);
+      const base = name.replace(/[RL]$/, '');
+      let gold = sd === obs && ['hip', 'knee', 'ankle', 'mtp'].includes(base);
+      if (selJ && editing) {
+        if (selJ === 'thorax' && (base === 'T12' || base === 'C7')) gold = true;
+        else if (selJ === 'pelvis' && base === 'L5') gold = true;
+        else if (base === selJ && (CH[S.sel].shared || sd === S.editSide)) gold = true;
+      }
+      mesh.material = gold ? mt.gold : mt.joint;
     }
-    mesh.material = gold ? mats.gold : mats.joint;
   }
 }
 
-function updateOverlays(r) {
-  const P = n => wpos(rig, n);
+// 比較モードの表示切替（材質・影・可視性）
+function applyCompareLayout() {
+  const ghost = C.on && C.layout === 'overlay';
+  rigB.mats = ghost ? matsBghost : matsBsolid;
+  setRigMaterials(rigB, rigB.mats);
+  for (const m of rigB.meshes) m.castShadow = !ghost;
+  updateHighlight();
+  resize();
+  $('#viewer').classList.toggle('cmp-split', isSplit());
+  $('#viewer').classList.toggle('cmp-overlay', C.on && !isSplit());
+  dirty = true;
+}
+
+function updateOverlays(r, M = MA) {
+  const O = M.ov, P = n => wpos(M.rig, n);
   // 関節点
-  jointDots.visible = S.show.joints;
+  O.jointDots.visible = S.show.joints;
   if (S.show.joints) {
     JOINT_PTS.forEach((n, i) => {
       tmpM.makeTranslation(P(n));
-      jointDots.setMatrixAt(i, tmpM);
+      O.jointDots.setMatrixAt(i, tmpM);
       const sd = sideOfJoint(n);
-      jointDots.setColorAt(i, sd === S.side ? cGold : sd ? cLight : cNavy);
+      O.jointDots.setColorAt(i, sd === S.side ? O.cObs : sd ? O.cOther : O.cMid);
     });
-    jointDots.instanceMatrix.needsUpdate = true;
-    jointDots.instanceColor.needsUpdate = true;
+    O.jointDots.instanceMatrix.needsUpdate = true;
+    O.jointDots.instanceColor.needsUpdate = true;
   }
   // スティック図
-  stick.visible = S.show.lines;
+  O.stick.visible = S.show.lines;
   if (S.show.lines) {
-    const pos = stickGeo.attributes.instanceStart.data.array;
-    const col = stickGeo.attributes.instanceColorStart.data.array;
+    const pos = O.stickGeo.attributes.instanceStart.data.array;
+    const col = O.stickGeo.attributes.instanceColorStart.data.array;
     SEG_PAIRS.forEach(([a, b], i) => {
       const A = P(a), B = P(b);
       pos.set([A.x, A.y, A.z, B.x, B.y, B.z], i * 6);
       const sd = sideOfJoint(a) || sideOfJoint(b);
-      const c = sd === S.side ? cGold : sd ? cLight : cNavy;
+      const c = sd === S.side ? O.cObs : sd ? O.cOther : O.cMid;
       col.set([c.r, c.g, c.b, c.r, c.g, c.b], i * 6);
     });
-    stickGeo.attributes.instanceStart.data.needsUpdate = true;
-    stickGeo.attributes.instanceColorStart.data.needsUpdate = true;
-    stickGeo.computeBoundingSphere();
+    O.stickGeo.attributes.instanceStart.data.needsUpdate = true;
+    O.stickGeo.attributes.instanceColorStart.data.needsUpdate = true;
+    O.stickGeo.computeBoundingSphere();
   }
   // 下腿傾斜角（矢状面：膝が足関節より前方で正）
   { const kp = P('knee' + S.side), ap = P('ankle' + S.side); r.shankIncl = Math.atan2(kp.x - ap.x, kp.y - ap.y) * R2D; }
   // 重心
-  const com = motion.com(rig);
+  const com = M.motion.com(M.rig);
   r.com = com;
-  comMarker.visible = comGround.visible = S.show.com;
-  comMarker.position.copy(com);
-  comGround.position.set(com.x, 0.002, com.z);
-  vline.visible = S.show.vline;
-  if (S.show.vline) { vline.geometry.setPositions([com.x, 0.0, com.z, com.x, com.y + 0.9, com.z]); vline.computeLineDistances(); }
-  hline.visible = S.show.hline;
-  if (S.show.hline) { hline.geometry.setPositions([com.x - 1.3, com.y, com.z, com.x + 1.3, com.y, com.z]); hline.computeLineDistances(); }
+  O.comMarker.visible = O.comGround.visible = S.show.com;
+  O.comMarker.position.copy(com);
+  O.comGround.position.set(com.x, 0.002, com.z);
+  O.vline.visible = S.show.vline;
+  if (S.show.vline) { O.vline.geometry.setPositions([com.x, 0.0, com.z, com.x, com.y + 0.9, com.z]); O.vline.computeLineDistances(); }
+  O.hline.visible = S.show.hline;
+  if (S.show.hline) { O.hline.geometry.setPositions([com.x - 1.3, com.y, com.z, com.x + 1.3, com.y, com.z]); O.hline.computeLineDistances(); }
   // 接地点
   const sup = r.stance.R ? 'R' : r.stance.L ? 'L' : null;
   r.sup = sup;
   if (sup) {
     const c = P('mtpSole' + sup);
     r.contact = c;
-    contactMarker.visible = true; contactMarker.position.set(c.x, 0.003, c.z);
-    cdLine.visible = S.show.com;
-    cdLine.geometry.setPositions([com.x, 0.004, c.z, c.x, 0.004, c.z]);
-  } else { contactMarker.visible = false; cdLine.visible = false; r.contact = null; }
+    O.contactMarker.visible = true; O.contactMarker.position.set(c.x, 0.003, c.z);
+    O.cdLine.visible = S.show.com;
+    O.cdLine.geometry.setPositions([com.x, 0.004, c.z, c.x, 0.004, c.z]);
+  } else { O.contactMarker.visible = false; O.cdLine.visible = false; r.contact = null; }
   // 軌跡
-  trajAnkle.visible = S.show.trajAnkle;
-  trajKnee.visible = S.show.trajKnee;
-  trajPelvis.visible = S.show.trajPelvis;
-  trajCom.visible = S.show.com && S.show.trajPelvis;
-  // 地面
-  ground.visible = S.show.ground;
-  shadowPlane.visible = !S.show.ground;
-  grid.visible = S.show.grid;
-  laneGroup.visible = S.show.ground;
-  rig.root.visible = S.show.model;
-  // 影の追従
-  sun.target.position.set(r.root.x, 0.5, 0);
-  sun.position.set(r.root.x + 2.0, 6.0, 3.2);
+  O.trajAnkle.visible = S.show.trajAnkle;
+  O.trajKnee.visible = S.show.trajKnee;
+  O.trajPelvis.visible = S.show.trajPelvis;
+  O.trajCom.visible = S.show.com && S.show.trajPelvis;
+  M.rig.root.visible = S.show.model;
+  if (M === MA) {
+    // 地面
+    ground.visible = S.show.ground;
+    shadowPlane.visible = !S.show.ground;
+    grid.visible = S.show.grid;
+    laneGroup.visible = S.show.ground;
+  }
 }
 
 function updateTrajectories() {
-  const t = motion.traj;
   const flat = arr => arr.flatMap(v => [v.x, v.y, v.z]);
   const set = (line, arr) => { line.geometry.dispose(); line.geometry = new LineGeometry(); line.geometry.setPositions(flat(arr)); line.computeLineDistances(); };
-  set(trajAnkle, t['ankle' + S.side]);
-  set(trajKnee, t['knee' + S.side]);
-  set(trajPelvis, t.pelvis);
-  set(trajCom, t.com);
+  for (const M of [MA, MB]) {
+    const t = M.motion.traj, O = M.ov;
+    set(O.trajAnkle, t['ankle' + S.side]);
+    set(O.trajKnee, t['knee' + S.side]);
+    set(O.trajPelvis, t.pelvis);
+    set(O.trajCom, t.com);
+  }
+}
+
+// 1枚の描画（比較モードの左右並列では、同一カメラでビューポートを2分割）
+function renderView(w, h, cam) {
+  const split = isSplit();
+  const both = C.on && !split;
+  const show = (M, v) => { M.rig.root.visible = v && S.show.model; M.ov.group.visible = v; };
+  const follow = r => { if (!r) return; sun.target.position.set(r.root.x, 0.5, 0); sun.position.set(r.root.x + 2.0, 6.0, 3.2); };
+  if (!split) {
+    cam.aspect = w / h; cam.updateProjectionMatrix();
+    show(MA, true); show(MB, both);
+    placeGround(MA, S.phase); follow(cur);
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, w, h);
+    renderer.render(scene, cam);
+    return;
+  }
+  cam.aspect = w / 2 / h; cam.updateProjectionMatrix();
+  renderer.setScissorTest(true);
+  const hw = Math.floor(w / 2);
+  for (const [i, M, r, ph] of [[0, MA, cur, S.phase], [1, MB, curB, phaseB()]]) {
+    show(MA, M === MA); show(MB, M === MB);
+    placeGround(M, ph); follow(r);
+    renderer.setViewport(i * hw, 0, hw, h);
+    renderer.setScissor(i * hw, 0, hw, h);
+    renderer.render(scene, cam);
+  }
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, w, h);
 }
 
 // 角度ラベル
-function angleLabels(r) {
-  const s = S.side, a = r.a[s], P = n => wpos(rig, n);
+function angleLabels(r, M = MA, onlyMain = false) {
+  if (!r) return [];
+  const s = S.side, a = r.a[s], P = n => wpos(M.rig, n);
   const knee = P('knee' + s), ankle = P('ankle' + s);
   const shank = Math.atan2(knee.x - ankle.x, knee.y - ankle.y) * R2D;
   const mid = (u, v, k = 0.5) => u.clone().lerp(v, k);
-  const sh = s === 'R' ? 1 : -1;
-  const out = [
+  let out = [
     { p: P('hip' + s), t: '股', v: a.hipFlex, g: true, dx: -46, dy: -6 },
     { p: knee, t: '膝', v: a.knee, g: true, dx: 34, dy: 0 },
     { p: ankle, t: '足', v: a.ankle, g: true, dx: -40, dy: 6 },
@@ -340,8 +425,20 @@ function angleLabels(r) {
     { p: P('C7'), t: '体幹前傾', v: r.a.trunkLean, g: false, dx: -70, dy: -26 },
     { p: P('L5'), t: '骨盤前傾', v: r.a.pelvisTilt, g: false, dx: -78, dy: 8 },
   ];
-  void sh;
+  if (onlyMain) out = out.filter(o => o.g);
+  if (M === MB) out = out.map(o => ({ ...o, b: true, t: (C.on && !isSplit() ? 'B ' : '') + o.t, dx: C.on && !isSplit() ? -o.dx : o.dx }));
   return out;
+}
+// 現在の表示に対応するラベル一式（画面・PNG出力で共用）
+function labelSets(cam, w, h, scale = 1) {
+  if (!S.show.angles) return [];
+  if (!C.on) return layoutLabels(angleLabels(cur, MA), cam, w, h, scale);
+  if (isSplit()) {
+    const hw = w / 2;
+    return [...layoutLabels(angleLabels(cur, MA), cam, hw, h, scale),
+      ...layoutLabels(angleLabels(curB, MB), cam, hw, h, scale).map(o => ({ ...o, x: o.x + hw }))];
+  }
+  return layoutLabels([...angleLabels(cur, MA), ...angleLabels(curB, MB, true)], cam, w, h, scale);
 }
 const labelEls = [];
 // 画面座標を求め、重なりを簡易的に解消
@@ -364,16 +461,16 @@ function layoutLabels(list, cam, w, h, scale = 1) {
   }
   return out;
 }
-function renderLabels(list) {
+function renderLabels() {
   const box = $('#labels');
   const w = viewer.clientWidth, h = viewer.clientHeight;
-  const L = S.show.angles ? layoutLabels(list, camera, w, h) : [];
-  while (labelEls.length < Math.max(L.length, list.length)) { const d = document.createElement('div'); d.className = 'lbl'; box.appendChild(d); labelEls.push(d); }
+  const L = labelSets(camera, w, h);
+  while (labelEls.length < L.length) { const d = document.createElement('div'); d.className = 'lbl'; box.appendChild(d); labelEls.push(d); }
   labelEls.forEach((el, i) => {
     const it = L[i];
     if (!it) { el.style.display = 'none'; return; }
     el.style.display = '';
-    el.className = 'lbl' + (it.g ? ' g' : '');
+    el.className = 'lbl' + (it.g ? ' g' : '') + (it.b ? ' b' : '');
     el.innerHTML = `<small>${it.t}</small>${fmt(it.v, 0)}°`;
     el.style.left = it.x + 'px';
     el.style.top = it.y + 'px';
@@ -447,8 +544,8 @@ function buildSliders() {
     const commit = v => {
       if (!isFinite(v)) return;
       S.sel = c.id;
-      pause();
-      motion.setKey(S.editSide, c.id, S.phase, v);
+      pause(); C.playingB = false;
+      EM().motion.setKey(S.editSide, c.id, editPhase(), v);
       afterMotionChange();
     };
     rng.addEventListener('input', () => { num.value = rng.value; commit(+rng.value); });
@@ -458,15 +555,15 @@ function buildSliders() {
   }
 }
 function refreshSliders() {
-  const s = S.editSide;
+  const s = S.editSide, mo = EM().motion, ph = editPhase();
   for (const row of $$('#sliders .sl')) {
     const id = row.dataset.ch;
-    const v = Math.round(CH[id].shared ? motion.spl.shared[id](S.phase) : motion.spl[s][id](S.phase));
+    const v = Math.round(mo.value(s, id, ph));
     const rng = row.querySelector('input[type=range]'), num = row.querySelector('input[type=number]');
     if (document.activeElement !== rng) rng.value = v;
     if (document.activeElement !== num) num.value = v;
     row.classList.toggle('sel', id === S.sel);
-    row.classList.toggle('haskey', motion.hasKeyNear(s, id, S.phase));
+    row.classList.toggle('haskey', mo.hasKeyNear(s, id, ph));
   }
 }
 function selChanged() { updateHighlight(); refreshSliders(); renderKeyTicks(); dirty = true; }
@@ -477,7 +574,8 @@ function sideEvents(side) {
   return EVENT_DEFS.map(d => ({ ...d, p: mod(e[d.id] + off) }));
 }
 function buildEventTable() {
-  const e = motion.events, calc = motion.calcEvents[S.side];
+  const mo = EM().motion;
+  const e = mo.events, calc = mo.calcEvents[S.side];
   const rows = EVENT_DEFS.map(d => {
     const cv = d.id === 'TD' ? 0 : d.id === 'TO' ? e.TO : calc[d.id];
     return `<tr><td><b>${d.id}</b><br><span style="font-size:11px;color:var(--mute)">${d.jp} / ${d.en}</span></td>
@@ -487,7 +585,7 @@ function buildEventTable() {
   }).join('');
   $('#eventTable').innerHTML = `<tr><th>イベント</th><th>設定値 %</th><th>モデル値</th><th>種別</th></tr>${rows}`;
   $$('#eventTable input[data-ev]').forEach(inp => inp.addEventListener('change', () => {
-    motion.setEvent(inp.dataset.ev, +inp.value);
+    mo.setEvent(inp.dataset.ev, +inp.value);
     afterMotionChange(true);
   }));
 }
@@ -511,8 +609,10 @@ function renderTimeline() {
   renderKeyTicks();
 }
 function renderKeyTicks() {
-  const keys = motion.keysOf(S.editSide, S.sel);
-  $('#tlKeys').innerHTML = keys.map(k => `<i style="left:${k[0]}%" title="${CH[S.sel].jp} ${k[1]}° @ ${k[0]}%"></i>`).join('');
+  const mo = EM().motion;
+  const keys = mo.keysOf(S.editSide, S.sel);
+  // キーはキーフレーム時間で保持されるため、表示時間（支持期の時間ワープ後）に変換
+  $('#tlKeys').innerHTML = keys.map(k => `<i class="${EM() === MB ? 'kb' : ''}" style="left:${mo.displayTime(S.editSide, S.sel, k[0])}%" title="${C.on ? 'モデル' + EM().id + '：' : ''}${CH[S.sel].jp} ${k[1]}° @ ${k[0]}%"></i>`).join('');
 }
 
 // ================= サムネイル =================
@@ -532,6 +632,8 @@ function renderThumbs() {
   const evs = sideEvents(S.side);
   const vis = { o: overlay.visible, l: $('#labels').style.display };
   overlay.visible = false;
+  rigB.root.visible = false; ovB.group.visible = false;
+  renderer.setScissorTest(false);
   const zSign = S.side === 'R' ? 1 : -1;
   thumbCam.position.set(0.05, 0.95, zSign * 3.7);
   thumbCam.lookAt(0.05, 0.9, 0);
@@ -540,6 +642,8 @@ function renderThumbs() {
     const r = pose(ev.p);
     updateOverlays(r);
     overlay.visible = false;
+    thumbCam.aspect = 400 / 220; thumbCam.updateProjectionMatrix();
+    renderer.setViewport(0, 0, 400, 220);
     renderer.render(scene, thumbCam);
     return canvas.toDataURL('image/png');
   }));
@@ -578,13 +682,16 @@ function jumpEvent(dir) {
 }
 
 let tdDist = { R: 0, L: 0 };
-function computeTdDist() {
+// TD 時の接地点−重心 水平距離 [cm]（計算用リグで評価）
+function tdDistOf(mo) {
+  const out = {};
   for (const s of ['R', 'L']) {
-    const r = pose(s === 'R' ? 0 : 50);
-    const com = motion.com(rig);
-    tdDist[s] = (wpos(rig, 'mtpSole' + s).x - com.x) * 100;
+    mo.evaluate(s === 'R' ? 0 : 50);
+    out[s] = (wpos(mo.rig, 'mtpSole' + s).x - mo.com().x) * 100;
   }
+  return out;
 }
+function computeTdDist() { tdDist = tdDistOf(motion); }
 
 function afterMotionChange(events = false) {
   computeTdDist();
@@ -610,16 +717,20 @@ function frame(now) {
     if (k >= 1) camAnim = null;
   }
   controls.update();
+  if (C.on && !C.sync && C.playingB) {
+    C.phaseB = mod(C.phaseB + dt / C.durB * 100); dirty = true;
+  }
   if (dirty) {
     cur = pose(S.phase >= 100 ? 0 : S.phase);
     updateOverlays(cur);
+    if (C.on) { curB = poseModel(MB, mod(phaseB())); updateOverlays(curB, MB); }
     $('#tlHead').style.left = `calc(14px + (100% - 28px) * ${S.phase / 100})`;
     $('#tlRange').value = S.phase;
-    if (!S.playing || now - panelT > 90) { updatePanel(cur); refreshSliders(); markThumb(); panelT = now; }
+    if ((!S.playing && !C.playingB) || now - panelT > 90) { updatePanel(cur); refreshSliders(); markThumb(); if (C.on) updateCompare(); panelT = now; }
     dirty = false;
   }
-  renderer.render(scene, camera);
-  renderLabels(angleLabels(cur));
+  renderView(viewer.clientWidth, viewer.clientHeight, camera);
+  renderLabels();
   const zd = camera.position.distanceTo(controls.target);
   if (document.activeElement !== $('#zoom')) $('#zoom').value = zd;
 }
@@ -647,7 +758,7 @@ function exportPNG() {
   const prevShadow = sun.shadow.mapSize.x;
   let dataURL;
   withOffscreen(w, h, camera, () => {
-    renderer.render(scene, camera);
+    renderView(w, h, camera);
     dataURL = canvas.toDataURL('image/png');
   });
   // 復元
@@ -660,25 +771,36 @@ function exportPNG() {
     const c2 = document.createElement('canvas'); c2.width = w; c2.height = h;
     const g = c2.getContext('2d');
     g.drawImage(img, 0, 0);
-    const camE = camera.clone(); camE.aspect = aspect; camE.updateProjectionMatrix();
+    const camE = camera.clone(); camE.aspect = isSplit() ? aspect / 2 : aspect; camE.updateProjectionMatrix();
     const fs = Math.max(12, Math.round(12.5 * scale));
     const font = n => `${n}px "Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif`;
     if (showAngles) {
-      for (const it of layoutLabels(angleLabels(cur), camE, w, h, scale)) {
+      for (const it of labelSets(camE, w, h, scale)) {
         const x = it.x, y = it.y;
         g.font = `500 ${font(Math.round(fs * 0.85))}`;
         const t1 = it.t, t2 = `${fmt(it.v, 0)}°`;
         const w1 = g.measureText(t1).width; g.font = `700 ${font(fs)}`; const w2 = g.measureText(t2).width;
         const pad = 6 * scale, bw = w1 + w2 + pad * 2 + 3 * scale, bh = fs * 1.55;
         const bx = x - bw / 2, by = y - bh / 2;
-        g.fillStyle = it.g ? 'rgba(255,250,232,0.95)' : 'rgba(255,255,255,0.92)';
-        g.strokeStyle = it.g ? '#c9a227' : 'rgba(20,40,75,0.25)';
+        g.fillStyle = it.b ? 'rgba(236,247,247,0.95)' : it.g ? 'rgba(255,250,232,0.95)' : 'rgba(255,255,255,0.92)';
+        g.strokeStyle = it.b ? (it.g ? '#1c8a8a' : 'rgba(28,138,138,0.45)') : it.g ? '#c9a227' : 'rgba(20,40,75,0.25)';
         g.lineWidth = Math.max(1, scale);
         roundRect(g, bx, by, bw, bh, 6 * scale); g.fill(); g.stroke();
         g.textBaseline = 'middle';
         g.font = `500 ${font(Math.round(fs * 0.85))}`; g.fillStyle = '#5d6b80'; g.fillText(t1, bx + pad, y + 0.5);
-        g.font = `700 ${font(fs)}`; g.fillStyle = it.g ? '#7a5d00' : '#14284b'; g.fillText(t2, bx + pad + w1 + 3 * scale, y + 0.5);
+        g.font = `700 ${font(fs)}`; g.fillStyle = it.b ? '#11615f' : it.g ? '#7a5d00' : '#14284b'; g.fillText(t2, bx + pad + w1 + 3 * scale, y + 0.5);
       }
+    }
+    if (C.on) {
+      // 比較モード：モデル名の表示
+      g.textBaseline = 'top';
+      const tagF = Math.round(fs * 1.15);
+      const ty = cap ? 20 * scale + fs * 4.2 : 20 * scale;
+      const tags = isSplit()
+        ? [[`モデルA：${MODES[motion.mode].jp}　${fmt(S.phase)}%`, 24 * scale, '#14284b'], [`モデルB：${MODES[motionB.mode].jp}　${fmt(phaseB())}%`, w / 2 + 24 * scale, '#11615f']]
+        : [[`モデルA（不透明）：${MODES[motion.mode].jp}　／　モデルB（半透明）：${MODES[motionB.mode].jp}`, 24 * scale, '#14284b']];
+      for (const [t, x, col] of tags) { g.font = `700 ${font(tagF)}`; g.fillStyle = col; g.fillText(t, x, ty); }
+      if (isSplit()) { g.strokeStyle = 'rgba(20,40,75,0.18)'; g.lineWidth = Math.max(1, scale); g.beginPath(); g.moveTo(w / 2, 0); g.lineTo(w / 2, h); g.stroke(); }
     }
     if (cap) {
       const s = S.side, q = mod(S.phase - (s === 'R' ? 0 : 50));
@@ -689,7 +811,7 @@ function exportPNG() {
     }
     c2.toBlob(blob => {
       const url = URL.createObjectURL(blob);
-      const name = `sprint_${motion.mode}_${fmt(S.phase)}pct_${w}x${h}.png`;
+      const name = `sprint_${C.on ? 'compare_' : ''}${motion.mode}_${fmt(S.phase)}pct_${w}x${h}.png`;
       // プレビューを表示（ダウンロードが制限される環境では画像の長押し／右クリックで保存）
       $('#modalBody').innerHTML = `<h2>PNG 出力</h2><p class="note">${w} × ${h} px ・ ${(blob.size / 1048576).toFixed(1)} MB ・ ${bg === 'transparent' ? '背景透過' : bg === 'white' ? '白背景' : '画面と同じ背景'}</p>
         <div class="expv ${bg === 'transparent' ? 'chk' : ''}"><img src="${url}" alt="出力画像"></div>
@@ -714,6 +836,108 @@ function exportPNG() {
 function roundRect(g, x, y, w, h, r) {
   g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
   g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+
+// ================= 比較モード =================
+// 同一局面（モデルAの位相）で両モデルを評価し、関節角度の差（B − A）を表示
+function snapshot(mo, p) {
+  const r = mo.evaluate(p);
+  const s = S.side, P = n => wpos(mo.rig, n);
+  const k = P('knee' + s), an = P('ankle' + s);
+  const com = mo.com();
+  return { a: r.a, shank: Math.atan2(k.x - an.x, k.y - an.y) * R2D, comY: com.y, stance: r.stance };
+}
+function updateCompare() {
+  const p = S.phase >= 100 ? 0 : S.phase, s = S.side;
+  const A = snapshot(motion, p), B = snapshot(motionB, p);
+  const rows = [
+    ['体幹前傾', 'Trunk lean', A.a.trunkLean, B.a.trunkLean],
+    ['胸郭回旋', 'Thorax rot.', A.a.thoraxRot, B.a.thoraxRot],
+    ['骨盤前後傾', 'Pelvic tilt', A.a.pelvisTilt, B.a.pelvisTilt],
+    ['骨盤回旋', 'Pelvic rot.', A.a.pelvisRot, B.a.pelvisRot],
+    ['股関節 屈曲/伸展', 'Hip flex/ext', A.a[s].hipFlex, B.a[s].hipFlex],
+    ['股関節 内外転', 'Hip abd/add', A.a[s].hipAbd, B.a[s].hipAbd],
+    ['股関節 内外旋', 'Hip rotation', A.a[s].hipRot, B.a[s].hipRot],
+    ['膝関節 屈曲', 'Knee flex', A.a[s].knee, B.a[s].knee],
+    ['足関節 背屈/底屈', 'Ankle', A.a[s].ankle, B.a[s].ankle],
+    ['下腿傾斜', 'Shank incl.', A.shank, B.shank],
+    ['肩関節 屈曲/伸展', 'Shoulder', A.a[s].shoulder, B.a[s].shoulder],
+    ['肘関節 屈曲', 'Elbow flex', A.a[s].elbow, B.a[s].elbow],
+  ];
+  const d = (x, y) => { const v = Math.round(y) - Math.round(x); return `<td class="df ${Math.abs(v) >= 5 ? 'big' : ''}">${v > 0 ? '+' : v < 0 ? '−' : '±'}${fmt(Math.abs(v), 0)}°</td>`; };
+  const st = x => (x.stance.R ? '右支持' : x.stance.L ? '左支持' : '滞空');
+  const tdA = tdDist[s], tdB = tdDistB[s];
+  $('#cmpTable').innerHTML = `<tr><th>${s === 'R' ? '右' : '左'}側・${fmt(p)}%</th><th class="ca">A</th><th class="cb">B</th><th>B − A</th></tr>` +
+    rows.map(([jp, en, a, b]) => `<tr><td>${jp}<small>${en}</small></td><td>${fmt(a, 0)}°</td><td>${fmt(b, 0)}°</td>${d(a, b)}</tr>`).join('') +
+    `<tr class="sep"><td>身体重心高<small>COM height</small></td><td>${fmt(A.comY * 100, 1)}</td><td>${fmt(B.comY * 100, 1)}</td><td class="df">${fmt((B.comY - A.comY) * 100, 1)} cm</td></tr>` +
+    `<tr><td>TD時 接地点−重心<small>Touchdown distance</small></td><td>${fmt(tdA, 1)}</td><td>${fmt(tdB, 1)}</td><td class="df">${fmt(tdB - tdA, 1)} cm</td></tr>` +
+    `<tr><td>支持／滞空<small>Stance / flight</small></td><td>${st(A)}</td><td>${st(B)}</td><td></td></tr>` +
+    `<tr><td>推定速度<small>Model speed</small></td><td>${fmt(motion.L / motion.strideTime, 1)}</td><td>${fmt(motionB.L / motionB.strideTime, 1)}</td><td class="df">${fmt(motionB.L / motionB.strideTime - motion.L / motion.strideTime, 1)} m/s</td></tr>`;
+  $('#cmpPhaseB').textContent = fmt(phaseB());
+  if (document.activeElement !== $('#cmpRangeB')) $('#cmpRangeB').value = phaseB();
+  $('#tagA').textContent = `A：${MODES[motion.mode].jp}　${fmt(S.phase)}%`;
+  $('#tagB').textContent = `B：${MODES[motionB.mode].jp}　${fmt(phaseB())}%${C.layout === 'overlay' ? '（半透明）' : ''}`;
+}
+let tdDistB = { R: 0, L: 0 };
+function afterCompareChange() {
+  tdDistB = tdDistOf(motionB);
+  updateTrajectories();
+  dirty = true;
+}
+function setCompare(on) {
+  C.on = on;
+  $('#cmpBody').hidden = !on;
+  $$('[data-cmp]').forEach(b => b.classList.toggle('on', (b.dataset.cmp === 'on') === on));
+  if (!on) { C.target = 'A'; $$('[data-tgt]').forEach(b => b.classList.toggle('on', b.dataset.tgt === 'A')); C.playingB = false; }
+  $('#editTarget').hidden = !on;
+  $('#keyNote').textContent = on
+    ? '編集対象のモデル（A または B）の現在の局面にキーフレームを保存します。独立再生では、モデルBはB側の位相で編集されます。'
+    : '現在の局面で値を変更すると、その局面にキーフレームを保存して前後を再補間します。';
+  afterCompareChange();
+  applyCompareLayout();
+  selChanged(); buildEventTable();
+}
+function initCompareUI() {
+  $$('[data-cmp]').forEach(b => b.addEventListener('click', () => setCompare(b.dataset.cmp === 'on')));
+  $$('[data-lay]').forEach(b => b.addEventListener('click', () => {
+    C.layout = b.dataset.lay; $$('[data-lay]').forEach(x => x.classList.toggle('on', x === b)); applyCompareLayout();
+  }));
+  $$('[data-sync]').forEach(b => b.addEventListener('click', () => {
+    C.sync = b.dataset.sync === 'sync';
+    $$('[data-sync]').forEach(x => x.classList.toggle('on', x === b));
+    if (!C.sync) C.phaseB = S.phase; else C.playingB = false;
+    $('#cmpIndep').classList.toggle('off', C.sync);
+    $('#btnPlayB').innerHTML = '▶ B 再生';
+    dirty = true; refreshSliders();
+  }));
+  const setTarget = t => {
+    C.target = t; $$('[data-tgt]').forEach(x => x.classList.toggle('on', x.dataset.tgt === t));
+    selChanged(); buildEventTable(); dirty = true;
+  };
+  $$('[data-tgt]').forEach(b => b.addEventListener('click', () => setTarget(b.dataset.tgt)));
+  $('#cmpSrcB').addEventListener('change', e => {
+    const v = e.target.value;
+    if (v === 'copyA') {
+      motionB.states[motion.mode] = JSON.parse(JSON.stringify(motion.st));
+      motionB.setMode(motion.mode);
+      e.target.value = motion.mode;
+      toast('モデルAの現在の設定（キーフレーム・イベント）をモデルBへ複製しました');
+    } else motionB.setMode(v);
+    afterCompareChange(); buildEventTable(); selChanged();
+  });
+  $('#btnResetB').addEventListener('click', () => { motionB.resetAll(); afterCompareChange(); buildEventTable(); selChanged(); toast('モデルBを初期設定に戻しました'); });
+  $('#btnPlayB').addEventListener('click', () => {
+    if (C.sync) return;
+    C.playingB = !C.playingB;
+    $('#btnPlayB').innerHTML = C.playingB ? '❚❚ B 一時停止' : '▶ B 再生';
+  });
+  $('#cmpRangeB').addEventListener('input', e => {
+    if (C.sync) { pause(); setPhase(+e.target.value); return; }
+    C.playingB = false; $('#btnPlayB').innerHTML = '▶ B 再生';
+    C.phaseB = +e.target.value; dirty = true;
+  });
+  $('#cmpDurB').addEventListener('change', e => { C.durB = +e.target.value; });
+  $('#btnAlignB').addEventListener('click', () => { C.phaseB = S.phase; dirty = true; });
 }
 
 // ================= モーダル（文献・定義） =================
@@ -746,6 +970,9 @@ function openModal() {
   </ul>
   <h3>数値の区分 Data provenance</h3>
   <table class="prov">${PROVENANCE.map(([a, k, b]) => `<tr><td>${a}</td><td>${tag(k)}</td><td>${b}</td></tr>`).join('')}</table>
+  <h3>先行研究との照合 Validation（最高疾走速度局面・モデルA）</h3>
+  <p class="note">現在のモデルAの動作から算出した値です（モデル出力であり実測値ではありません）。</p>
+  <table class="prov">${validationRows()}</table>
   <h3>参考文献 References（書誌情報・DOI は PubMed で確認）</h3>
   <table class="reftab">${REFERENCES.map((r, i) => `<tr><td>[${i + 1}]</td><td>${r.authors} (${r.year}). <b>${r.title}</b>. <i>${r.journal}</i>. DOI: <a href="https://doi.org/${r.doi}" target="_blank" rel="noopener">${r.doi}</a><br><span style="color:var(--mute)">本教材での利用：${r.use}</span></td></tr>`).join('')}
   <tr><td>[${REFERENCES.length + 1}]</td><td>Winter DA. <b>Biomechanics and Motor Control of Human Movement</b> (4th ed.). Wiley, 2009.（書籍。DOI は本教材では未確認のため記載していません）<br><span style="color:var(--mute)">本教材での利用：身長に対するセグメント長比の目安。</span></td></tr></table>
@@ -756,6 +983,47 @@ function openModal() {
     <li>加速局面は初期加速区間（数歩目）を代表する1サイクルとして単純化しており、歩ごとの変化は表現していません。</li>
   </ul>`;
   $('#modal').hidden = false;
+}
+
+// 検証用の指標を最高疾走速度局面（モデルA の maxv 状態）で算出
+function validationMetrics() {
+  const m = new Motion();
+  m.states.maxv = JSON.parse(JSON.stringify(motion.states.maxv));
+  m.setMode('maxv');
+  const T = m.strideTime, P = n => wpos(m.rig, n);
+  m.evaluate(0);
+  const htd = (P('mtpSoleR').x - m.com().x) * 100, iktd = (P('kneeR').x - P('kneeL').x) * 100;
+  const ce = m.calcEvents.R;
+  const vel = p => { const a = m.evaluate(p - 0.5), ax = P('ankleR').x + m.L * (p - 0.5) / 100, cx = m.com().x + m.L * (p - 0.5) / 100;
+    m.evaluate(p + 0.5); const bx = P('ankleR').x + m.L * (p + 0.5) / 100, dx = m.com().x + m.L * (p + 0.5) / 100; void a;
+    const dt = T / 100; return [(bx - ax) / dt, ((bx - ax) - (dx - cx)) / dt]; };
+  const [vg, vc] = vel(99);
+  let rMax = -1e9, pMax = 0, rMin = 1e9, pMin = 0, tMax = -1e9, sMax = -1e9, sP = 0, cMin = 1e9, cP = 0;
+  for (let i = 0; i < 200; i++) {
+    const p = i / 2, r = m.evaluate(p);
+    if (r.a.pelvisRot > rMax) { rMax = r.a.pelvisRot; pMax = p; }
+    if (r.a.pelvisRot < rMin) { rMin = r.a.pelvisRot; pMin = p; }
+    tMax = Math.max(tMax, Math.abs(r.a.thoraxRot));
+    if (r.a.R.shoulder > sMax) { sMax = r.a.R.shoulder; sP = p; }
+    const cy = m.com().y; if (cy < cMin) { cMin = cy; cP = p; }
+  }
+  let kMax = 0; for (let i = 0; i <= 40; i++) kMax = Math.max(kMax, m.evaluate(m.events.TO * i / 40).a.R.knee);
+  const k0 = m.evaluate(0).a.R.knee, kTO = m.evaluate(m.events.TO).a.R.knee;
+  return {
+    htd: `${fmt(htd, 1)} cm`, iktd: `${fmt(iktd, 1)} cm`,
+    reversal: `最大伸展 ${fmt(ce.MHE)}%・最大屈曲 ${fmt(ce.MHF)}%`,
+    slide: '0.0 mm（水平）',
+    footv: `対重心 ${fmt(vc, 1)} m/s・対地面 ${fmt(vg, 1)} m/s（99%）`,
+    rot: `胸郭 ±${fmt(tMax, 0)}°・骨盤 ±${fmt((rMax - rMin) / 2, 0)}°（右骨盤前方の最大 ${fmt(pMax)}%）`,
+    arm: `右肩の最大屈曲 ${fmt(sP)}%（右股関節の最大伸展 ${fmt(ce.MHE)}%）`,
+    knee: `TD ${fmt(k0, 0)}° → 最大 ${fmt(kMax, 0)}° → TO ${fmt(kTO, 0)}°`,
+    com: `最低点 ${fmt(cP)}%（支持期の ${fmt(cP / m.events.TO * 100, 0)}%）`,
+  };
+}
+function validationRows() {
+  const v = validationMetrics();
+  const refName = k => { const r = REFERENCES.find(x => x.key === k); return r ? `${r.authors.split(',')[0]} et al. ${r.year}` : '—'; };
+  return `<tr><th>項目</th><th>モデル値</th><th>参照（文献）／所見</th></tr>` + VALIDATION.map(x => `<tr><td><b>${x.item}</b></td><td>${v[x.model]}</td><td>${x.ref}<br><span style="color:var(--mute)">${x.src ? refName(x.src) + '：' : ''}${x.note}</span></td></tr>`).join('');
 }
 
 let toastT = null;
@@ -818,10 +1086,10 @@ function initUI() {
   });
   // キーフレーム操作
   $('#btnDelKey').addEventListener('click', () => {
-    if (motion.deleteKeyNear(S.editSide, S.sel, S.phase)) { afterMotionChange(); toast('キーフレームを削除しました'); }
+    if (EM().motion.deleteKeyNear(S.editSide, S.sel, editPhase())) { afterMotionChange(); toast('キーフレームを削除しました'); }
     else toast('この局面（±0.6%）に選択関節のキーフレームがないか、最小数（2）のため削除できません');
   });
-  $('#btnResetJoint').addEventListener('click', () => { motion.resetChannel(S.editSide, S.sel); afterMotionChange(); toast(`${CH[S.sel].jp}を初期設定に戻しました`); });
+  $('#btnResetJoint').addEventListener('click', () => { EM().motion.resetChannel(S.editSide, S.sel); afterMotionChange(); toast(`${C.on ? 'モデル' + EM().id + '：' : ''}${CH[S.sel].jp}を初期設定に戻しました`); });
   let armT = null;
   $('#btnResetAll').addEventListener('click', e => {
     const b = e.currentTarget;
@@ -831,13 +1099,14 @@ function initUI() {
       return;
     }
     clearTimeout(armT); b.classList.remove('armed'); b.textContent = 'すべて初期設定に戻す';
-    motion.resetAll(); afterMotionChange(true);
-    toast(`${MODES[motion.mode].jp}を初期設定に戻しました`);
+    const mo = EM().motion;
+    mo.resetAll(); afterMotionChange(true);
+    toast(`${C.on ? 'モデル' + EM().id + '：' : ''}${MODES[mo.mode].jp}を初期設定に戻しました`);
   });
   $('#btnResetEvents').addEventListener('click', () => {
-    const d = MODES[motion.mode].events;
-    for (const id of ['MHF', 'MHE', 'TO', 'FS', 'MVKD', 'MVP']) motion.setEvent(id, d[id]);
-    for (const id of ['FS', 'TO', 'MHE', 'MHF']) motion.setEvent(id, d[id]);
+    const mo = EM().motion, d = MODES[mo.mode].events;
+    for (const id of ['MHF', 'MHE', 'TO', 'FS', 'MVKD', 'MVP']) mo.setEvent(id, d[id]);
+    for (const id of ['FS', 'TO', 'MHE', 'MHF']) mo.setEvent(id, d[id]);
     afterMotionChange(true);
   });
   $('#btnExport').addEventListener('click', exportPNG);
@@ -851,10 +1120,12 @@ function initUI() {
 // ================= 起動 =================
 buildSliders();
 initUI();
+initCompareUI();
+tdDistB = tdDistOf(motionB);
 resize();
 updateHighlight();
 afterMotionChange(true);
 setView('right', 4.2);
 requestAnimationFrame(frame);
-window.__app = { S, motion, rig, renderer, setPhase, exportPNG, camera, controls };
+window.__app = { S, C, motion, motionB, rig, rigB, renderer, setPhase, exportPNG, camera, controls, setCompare };
 void SEG;

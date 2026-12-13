@@ -24,9 +24,29 @@ export function defaultState(modeId) {
   return st;
 }
 
+// 参照動作：既定キーフレームを現在のイベントタイミングに合わせたもの（モード＋イベントごとにキャッシュ）
+// 支持期の重心高の目標には、参照動作に対する脚長の差（キーフレーム編集の効果）を加算する
+const REF = new Map();
+function refMotion(mode, events) {
+  const key = mode + JSON.stringify(events);
+  if (REF.has(key)) return REF.get(key);
+  const m = new Motion({ ref: true });
+  m.mode = mode;
+  const st = defaultState(mode);
+  remapKeys(st, st.events, { ...events });
+  st.events = { ...events };
+  m.st = st;
+  m.rebuild();
+  REF.set(key, m);
+  if (REF.size > 8) REF.delete(REF.keys().next().value);
+  return m;
+}
+
 export class Motion {
-  constructor() {
+  constructor(opts = {}) {
+    this.isRef = !!opts.ref;
     this.rig = buildRig(false);
+    if (this.isRef) return;
     this.states = { maxv: defaultState('maxv'), accel: defaultState('accel') };
     this.setMode('maxv');
   }
@@ -57,12 +77,29 @@ export class Motion {
   // 現在の位相にキーを設定（近傍キーがあれば更新）
   setKey(side, id, phase, value) {
     const keys = this.keysOf(side, id);
+    const disp = phase;
     phase = this.keyTime(side, id, phase);
     value = clamp(Math.round(value), CH[id].min, CH[id].max);
     phase = Math.round(mod(phase) * 10) / 10;
     let k = keys.find(e => Math.min(Math.abs(e[0] - phase), 100 - Math.abs(e[0] - phase)) < 0.6);
-    if (k) k[1] = value; else { keys.push([phase, value]); keys.sort((a, b) => a[0] - b[0]); }
+    if (k) k[1] = value; else { k = [phase, value]; keys.push(k); keys.sort((a, b) => a[0] - b[0]); }
     this.rebuild();
+    // 支持期の時間ワープはキーフレームに依存するため、保存したキーが表示上の局面に
+    // 一致するようキーの位置（キーフレーム時間）を補正する（他のキーは変更しない）
+    if (CH[id].shared) return;
+    const u0 = k[0];
+    for (let it = 0; it < 8; it++) {
+      const u = Math.round(mod(this.keyTime(side, id, disp)) * 10) / 10;
+      if (Math.abs(u - k[0]) < 0.05) break;
+      if (Math.abs(u - u0) > 4) break;
+      const nb = keys.find(e => e !== k && Math.abs(e[0] - u) < 0.6);
+      if (nb) { // 表示上の局面に既存キーがある場合は、そのキーの値を更新して統合
+        nb[1] = value; keys.splice(keys.indexOf(k), 1); this.rebuild(); break;
+      }
+      k[0] = u;
+      keys.sort((a, b) => a[0] - b[0]);
+      this.rebuild();
+    }
   }
   deleteKeyNear(side, id, phase) {
     const keys = this.keysOf(side, id);
@@ -172,6 +209,7 @@ export class Motion {
     const TO = this.st.events.TO;
     this.toeEnds = null;
     this.warpTab = null;
+    const ref = this.isRef ? null : refMotion(this.mode, this.st.events);
     {
       const M = 80, tab = {};
       for (const s of ['R', 'L']) {
@@ -251,6 +289,26 @@ export class Motion {
       R: { y0: fR0.y, m0: w1, y1: fRTO.y, m1: u0 },
       L: { y0: fL50.y, m0: u1, y1: fLTO.y, m1: w0 },
     };
+    // 支持期の重心高の目標に、利用者が変更したキーフレームの影響を反映する：
+    // 既定キーフレームに対する「脚長（足底〜ルート高）」の差を加算（両端は0に戻す）
+    const NH = 40;
+    const hk = {};
+    for (const s of ['R', 'L']) {
+      const off = s === 'R' ? 0 : 50;
+      hk[s] = [];
+      for (let i = 0; i <= NH; i++) hk[s].push(footAt(s, off + TO * i / NH).y);
+    }
+    this.hk = hk;
+    this.stanceRes = null;
+    if (ref) {
+      const res = {};
+      for (const s of ['R', 'L']) {
+        const d = hk[s].map((v, i) => v - ref.hk[s][i]);
+        res[s] = d.map((v, i) => v - (d[0] * (1 - i / NH) + d[NH] * i / NH));
+      }
+      this.stanceRes = res;
+    }
+    if (this.isRef) return;
     this.sample();
   }
 
@@ -277,7 +335,11 @@ export class Motion {
       // 支持期：重心高の滑らかな目標に合わせ、支持脚を IK で微調整（足部は地面に固定）
       const q = sup === 'R' ? p : mod(p - 50);
       const c = this.stanceY[sup];
-      const yT = hermite(c.y0, c.m0, c.y1, c.m1, TO, q / TO);
+      let yT = hermite(c.y0, c.m0, c.y1, c.m1, TO, q / TO);
+      if (this.stanceRes) {
+        const f = clamp(q / TO, 0, 1) * 40, i = Math.min(39, Math.floor(f)), r = this.stanceRes[sup];
+        yT += r[i] + (r[i + 1] - r[i]) * (f - i);
+      }
       for (let it = 0; it < 3; it++) {
         const e = yT + this.footLocal(sup).minY; // >0: 足が浮く
         if (Math.abs(e) < 0.0003) break;

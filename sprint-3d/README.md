@@ -27,7 +27,8 @@
 | 表示 | 人体モデル、関節中心点、セグメント線、関節角度、足関節/膝関節/骨盤の軌跡、身体重心、鉛直線、水平線、地面、グリッド |
 | 関節角度の調整 | 体幹前傾・胸郭回旋・骨盤前後傾・骨盤回旋（左右共通）、股関節（屈伸・内外転・内外旋）・膝・足関節・肩・肘（左右独立）を 1° 単位で変更 → その局面にキーフレームを保存し前後を再補間 |
 | イベント | TD / FS / TO / MHE / MHF / MVKD / MVP の設定値を変更可能。生成された動作から算出した「モデル値」も表示 |
-| 画像出力 | 背景透過 / 白背景、画面×2・×3、フルHD、4K。関節角度・補助線・影・局面情報の有無を選択。現在のカメラアングルを維持 |
+| 画像出力 | 背景透過 / 白背景、画面×2・×3、フルHD、4K。関節角度・補助線・影・局面情報の有無を選択。現在のカメラアングルを維持（比較モードでは2体を含めて出力） |
+| 比較モード | 2体（モデルA／B）を同時表示。**左右並列表示**（同一カメラで画面を2分割）または**半透明の重ね合わせ表示**。**同期再生**（同じ位相）または**独立再生**（Bを別の位相・再生時間で操作）。編集対象を A / B で切り替えて関節角度を独立に変更し、同一局面（Aの位相）の角度差 B − A を表示。カメラアングルと拡大率は常に同期 |
 
 ## 座標系と角度の定義
 
@@ -43,6 +44,25 @@
 3. 支持期は足部（MTP）を地面に固定して身体位置を逆算（**足部の滑り防止**）。支持期は時間ワープで足部が身体に対してほぼ等速に移動。
 4. 滞空期の重心は重力加速度による放物線、支持期はそれと速度が連続する曲線。支持脚・遊脚は 2リンク IK で微調整（**地面の突き抜け防止**）。
 5. 身体重心は de Leva (1996) の係数で推定。
+
+## 人体モデルの造形
+
+回転体を基に、筋腹の位置に滑らかなガウス分布の膨らみを加えて輪郭を作っています（三角筋の前部・中部・後部、大胸筋、広背筋、僧帽筋、大殿筋・中殿筋、大腿四頭筋〔大腿直筋・外側広筋・内側広筋〕、ハムストリングス、内転筋群、下腿三頭筋〔腓腹筋内側頭・外側頭、ヒラメ筋〕、前脛骨筋、上腕二頭筋・三頭筋など）。筋の質感は強調せず、セミマットのマネキン仕上げです。股関節・肩関節・腰部は体側の小さな標識で関節位置を示します。
+
+## 先行研究との照合（第2版での修正）
+
+| 項目 | 旧版の問題 | 修正後のモデル値（最高疾走速度局面） | 照合した文献 |
+|---|---|---|---|
+| 接地時の足部と身体重心 | 範囲内（33.2 cm） | 33.6 cm | 既報範囲 28–48 cm・最適解 32.9 cm（Haralabidis et al., 2025） |
+| 接地時の膝間距離（遊脚の回収） | 17.7 cm で既報範囲外 | 4.5 cm | 既報範囲 0–7 cm（同上） |
+| 大腿の切り返しのタイミング | — | 最大伸展 約28%・最大屈曲 約75% | 約26–28%・約76–79%（Lenthall et al., 2024） |
+| 骨盤・胸郭の回旋 | 振幅が小さく（±7°/±9°）、加速局面の方が大きかった | 最高速度 ±8°/±12°、加速 ±6°/±9° | 加速に伴い増加し 23.5°・約16° で頭打ち（Nagahara et al., 2018。抄録の値を回旋範囲と解釈） |
+| 上下肢の協調（腕振り） | 右肩の最大屈曲が 60%（脚と約 1/3 周期ずれ） | 右肩の最大屈曲 約28%（右股関節の最大伸展と同期） | 教育用仮定（数値は未検証） |
+| 身体重心の上下動 | 最低点が支持期の後半（約71%） | 最低点が支持期の中盤 | 定性的な特徴 |
+| 接地中の足部の移動 | 0（MTP を固定） | 0 | — |
+| 接地直前の足部の後方速度 | 足関節は重心に対して後方へ移動 | 同左（数値は文献で未検証） | Lenthall et al., 2024（定性的） |
+
+アプリ内「文献・定義」→「先行研究との照合」に、現在の動作から算出した値を表示します。
 
 ## 数値の区分（重要）
 
@@ -62,8 +82,11 @@
 6. Dorn TW, Schache AG, Pandy MG (2012). Muscular strategy shift in human running: dependence of running speed on hip and ankle muscle performance. *Journal of Experimental Biology*, 215(11), 1944–1956. https://doi.org/10.1242/jeb.064527
 7. Haugen T, McGhie D, Ettema G (2019). Sprint running: from fundamental mechanics to practice—a review. *European Journal of Applied Physiology*, 119(6), 1273–1287. https://doi.org/10.1007/s00421-019-04139-0
 8. de Leva P (1996). Adjustments to Zatsiorsky-Seluyanov's segment inertia parameters. *Journal of Biomechanics*, 29(9), 1223–1230. https://doi.org/10.1016/0021-9290(95)00178-6
-9. Wu G, Siegler S, Allard P, et al. (2002). ISB recommendation on definitions of joint coordinate system of various joints for the reporting of human joint motion—part I: ankle, hip, and spine. *Journal of Biomechanics*, 35(4), 543–548. https://doi.org/10.1016/s0021-9290(01)00222-6
-10. Winter DA (2009). *Biomechanics and Motor Control of Human Movement* (4th ed.). Wiley.（書籍。DOI は未確認のため省略）
+9. Nagahara R, Matsubayashi T, Matsuo A, Zushi K (2018). Kinematics of the thorax and pelvis during accelerated sprinting. *Journal of Sports Medicine and Physical Fitness*, 58(9), 1253–1263. https://doi.org/10.23736/S0022-4707.17.07137-7
+10. Haralabidis N, Eaton AJ, Delp SL, Hicks JL (2025). Simulations reveal how touchdown kinematic variables affect top sprinting speed: implications for coaching. *Medicine & Science in Sports & Exercise*, 57(12), 2807–2815. https://doi.org/10.1249/MSS.0000000000003797
+11. Lenthall D, Brazil A, Castaño-Zambudio A, Lightfoot H, Mendiguchia J, Jiménez-Reyes P, Colyer SL (2024). Lower-limb coordination changes following a 6-week training intervention that elicited enhancements to maximum velocity sprint performance. *Biology Open*, 13(9), bio060589. https://doi.org/10.1242/bio.060589
+12. Wu G, Siegler S, Allard P, et al. (2002). ISB recommendation on definitions of joint coordinate system of various joints for the reporting of human joint motion—part I: ankle, hip, and spine. *Journal of Biomechanics*, 35(4), 543–548. https://doi.org/10.1016/s0021-9290(01)00222-6
+13. Winter DA (2009). *Biomechanics and Motor Control of Human Movement* (4th ed.). Wiley.（書籍。DOI は未確認のため省略）
 
 ## ファイル構成
 

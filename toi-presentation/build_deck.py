@@ -253,7 +253,7 @@ def base_slide(prs, page, part, title, source=None, notes="", title_tags=(),
             margin=(0, 0, 0, 0), anchor=MSO_ANCHOR.MIDDLE)
     # 出典（右下）
     if source:
-        textbox(s, ML, 6.78, 8.25, 0.52, source, size=9, color=GRAY,
+        textbox(s, 0.3, 6.78, 8.55, 0.52, source, size=9, color=GRAY,
                 align=PP_ALIGN.RIGHT, anchor=MSO_ANCHOR.BOTTOM, margin=(0, 0, 0, 0))
     # ページ番号（右下隅）
     textbox(s, 8.95, 6.98, 0.55, 0.3, str(page), size=10, color=GRAY,
@@ -295,7 +295,7 @@ def s01(prs):
     bg.fore_color.rgb = NAVY
     # 右下の大きな？（薄い琥珀＝濃紺に琥珀を混ぜた色）
     textbox(s, 5.6, 2.2, 4.4, 5.3, "？", size=330, bold=True,
-            color=blend(NAVY, AMBER, 0.28), align=PP_ALIGN.RIGHT,
+            color=RGBColor(0x2E, 0x3B, 0x5C), align=PP_ALIGN.RIGHT,
             anchor=MSO_ANCHOR.BOTTOM, margin=(0, 0, 0, 0))
     textbox(s, 0.8, 2.0, 8.4, 1.4,
             [[("問い", {"color": AMBER}), ("の価値", {})]],
@@ -311,8 +311,7 @@ def s01(prs):
 
 
 def s02(prs):
-    s = base_slide(prs, 2, P_INTRO, "今日のゴール",
-                   source="出典なし（本日のゴールは発表者作成）", notes=(
+    s = base_slide(prs, 2, P_INTRO, "今日のゴール", notes=(
         "今日のゴールは4つです。理由を知る、分解できる、自分への問いで整理できる、そして習慣を1つ持ち帰る。"
         "最後の1つだけでも持ち帰っていただければ十分です。"))
     items = ["問いがAI活用と思考を左右する理由を知る",
@@ -443,10 +442,10 @@ def s06(prs):
     for i, (en, ja) in enumerate(cells):
         x = x0 + (i % 2) * (cw + g)
         y = y0 + (i // 2) * (ch + g)
-        shape(s, MSO_SHAPE.RECTANGLE, x, y, cw, ch, fill=WHITE, line=NAVY, line_w=2,
-              paras=[[(en, {"color": AMBER, "bold": True, "size": 26}),
-                      ("・" + ja, {"color": AMBER, "bold": True, "size": 26})]],
-              size=26)
+        shape(s, MSO_SHAPE.RECTANGLE, x, y, cw, ch, fill=LIGHT, line=NAVY, line_w=2)
+        shape(s, MSO_SHAPE.RECTANGLE, x, y, cw, 0.3, fill=AMBER, line=NAVY, line_w=2)
+        textbox(s, x, y + 0.32, cw, ch - 0.36, en + "・" + ja, size=26, bold=True,
+                color=NAVY, align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
 
 
 def s07(prs):
@@ -801,7 +800,7 @@ def s17(prs):
 
 def s18(prs):
     s = base_slide(prs, 18, P3, "思考を整理する5つの自問", title_tags=["発表者の整理"],
-                   source="発表者の整理（参考：安斎・塩瀬 2020『問いのデザイン』；西岡壱誠, ダイヤモンド・オンライン 2026（『東大式インプット大全』より））",
+                   source="発表者の整理（参考：安斎・塩瀬 2020；西岡 2026『東大式インプット大全』記事）",
                    notes=(
         "ここからは私の整理です。目的、現状、原因、選択肢、次の一歩の5つを順に自分に問います。目的の問いは課題を"
         "正しく設定する発想に、次の一歩は最初の一歩だけ考える発想に近いものです。"))
@@ -1027,7 +1026,7 @@ def s24(prs):
 
 def s25(prs):
     s = base_slide(prs, 25, P4, "ビフォーアフター：漠然とした問い → 分解した問い",
-                   source="西岡壱誠, ダイヤモンド・オンライン 2026（記事402696・402697は『東大式 問い力』より、記事400661は『東大式インプット大全』より）／最下段は発表者の作例",
+                   source="西岡 2026, ダイヤモンド・オンライン（402696・402697：『東大式 問い力』より／400661：『東大式インプット大全』より）／最下段は作例",
                    notes=(
         "ビフォーアフターです。上の2つは本の抜粋記事、3つ目は別の本の記事、最下段は私の作例です。どれも、"
         "漠然と丸投げするのではなく、自分で分けてから聞いています。問いを変えると返ってくる答えが変わります。"))
@@ -1086,7 +1085,7 @@ def s26(prs):
 
 def s27(prs):
     s = base_slide(prs, 27, P_PRAC, "明日からできる3つの習慣", title_tags=["発表者のまとめ"],
-                   source="西岡壱誠, ダイヤモンド・オンライン 2026（記事402696；記事400661は『東大式インプット大全』より）；ロススタイン＆サンタナ（2015）",
+                   source="西岡 2026（記事402696；400661は『東大式インプット大全』より）；ロススタイン＆サンタナ 2015",
                    notes=(
         "明日からの習慣を3つにまとめました。聞く前に3つに分ける。答えの前にヒントを頼む。問いを出し切ってから選ぶ。"
         "全部でなくて構いません。まず1つ、明日のAIへの質問で試してみてください。"))

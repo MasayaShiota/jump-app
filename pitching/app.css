@@ -192,3 +192,8 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
   .evcard{grid-template-columns:minmax(0,1fr)}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.vtab{width:100%;border-collapse:collapse;font-size:11px;margin:2px 0 6px}
+.vtab th,.vtab td{padding:3px 4px;border-bottom:1px solid #e5e7eb;text-align:right;white-space:nowrap}
+.vtab th:first-child{text-align:left;white-space:normal;font-weight:500}
+.vtab thead th{font-weight:600;color:var(--main)}
+.vtab small{display:block;color:#64748b}.vtab small.ng{color:#b45309;font-weight:600}

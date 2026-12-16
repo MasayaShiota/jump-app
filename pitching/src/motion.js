@@ -23,13 +23,14 @@ export function buildModel(P, imported = null) {
 
   // ---------- 足部 ----------
   const pivX = 0.05, pivZ = 0;
+  const drag = P.pivotDrag ?? 1; // 軸足の引きずり量（倍率）
   const stride = P.strideRatio / 100 * H;
   const lateral = P.strideLateral / 100;
   const sx = pivX + Math.sqrt(Math.max(0.01, stride * stride - lateral * lateral)), sz = pivZ + lateral;
   const yawFC = 90 - P.footAngle;
   const tLand = tBR + Math.min(450, P.followMs * 0.75);
   const landX = sx - 0.05, landZ = sz - 0.55;
-  C['piv.x'] = K([[tS, windup ? -0.03 : pivX], [tS + (windup ? 380 : 0), pivX], [P.tFC ?? 0, pivX], [40, pivX], [tBR, pivX + 0.28], [tBR + 60, pivX + 0.42], [tBR + 220, lerp(pivX, landX, 0.6)], [tLand, landX], [tEnd, landX]]);
+  C['piv.x'] = K([[tS, windup ? -0.03 : pivX], [tS + (windup ? 380 : 0), pivX], [P.tFC ?? 0, pivX], [40, pivX], [tBR, pivX + 0.28 * drag], [tBR + 60, pivX + 0.42 * drag], [tBR + 220, lerp(pivX, landX, 0.6)], [tLand, landX], [tEnd, landX]]);
   C['piv.z'] = K([[tS, pivZ], [40, pivZ], [tBR, pivZ - 0.03], [tBR + 220, lerp(pivZ, landZ, 0.6)], [tLand, landZ], [tEnd, landZ]]);
   C['piv.hy'] = K(windup
     ? [[tS, 0], [tS + 120, 0], [tS + 230, 0.035], [tS + 360, 0], [tBR + 40, 0], [tBR + 230, 0.28], [tLand - 60, 0.03], [tLand, 0], [tEnd, 0]]

@@ -87,6 +87,7 @@
 | kneeFC | 48 |
 | kneeBR | 38 |
 | pelvisShift | 0 |
+| pivotDrag | 1 |
 | pelvisCoil | -10 |
 | trunkCoil | -18 |
 | pelvisFinal | 110 |

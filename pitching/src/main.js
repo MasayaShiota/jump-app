@@ -1,6 +1,7 @@
 // PITCHING BIOMECHANICS 3D — アプリケーション本体
 import * as THREE from 'three';
-import { defaultParams, STYLE_PRESETS, SLOT_PRESETS, PARAM_INFO } from './params.js';
+import { defaultParams, STYLE_PRESETS, SLOT_PRESETS, PARAM_INFO, VIDEO_PRESET } from './params.js';
+import { metricsFromRes, cost as videoCost, VIDEO_TARGETS } from './videofit.js';
 import { defaultBody, anthro } from './anthro.js';
 import { buildModel, solveEdit } from './motion.js';
 import { evalPose } from './rig.js';
@@ -231,7 +232,7 @@ function drawWarnings() {
   refreshQC();
   const badge = $('#dataBadge');
   if (S.imported) { badge.textContent = `外部データ：${S.importedLabel}`; badge.classList.add('measured'); }
-  else { badge.textContent = '教育用合成モデル（実測データではありません）'; badge.classList.remove('measured'); }
+  else { badge.textContent = S.P.videoRef ? '動画参照フォーム（2D推定に当てはめた合成モデル）' : '教育用合成モデル（実測データではありません）'; badge.classList.remove('measured'); }
 }
 
 // ------------------------------------------------------------------ サムネイル
@@ -384,6 +385,13 @@ function buildAdjust() {
   const box = $('#adjBox'); box.innerHTML = '';
   const tgt = el('p', { class: 'note', id: 'adjTarget' });
   box.appendChild(tgt);
+  // ⓪ 動画参照フォーム
+  box.appendChild(acc('動画参照フォーム <small>Video-referenced form</small>', true,
+    el('p', { class: 'note' }, '提供された投球動画（右投手・セットポジション）から2D姿勢推定（MediaPipe Pose）で局面ごとの姿勢を測り、それに近づくようステップ長・膝角度・骨盤位置・体幹傾斜・アーム角などを当てはめたフォームです。比較はモデルを動画と同じ向き（三塁側・捕手側）に投影した2D角度で行います。時間は FC=0%・BR=100% に正規化しています（動画のスロー倍率が不明なため、実時間[ms]は文献ベースの値のままです）。'),
+    btns([['動画参照フォームを適用', () => { applyVideoPreset(tgtP()); syncHeader(); fullRebuild({ keepTime: true }); toast('動画参照フォームを適用しました'); }],
+          ['文献ベースの初期値に戻す', () => { const P = tgtP(), d = defaultParams(); for (const k of Object.keys(VIDEO_PRESET)) P[k] = d[k]; delete P.videoRef; syncHeader(); fullRebuild({ keepTime: true }); }]]),
+    el('div', { id: 'roVideo', class: 'readout' }),
+    el('p', { class: 'note' }, '数値は画像平面上の2D角度で、3次元の関節角度とは一致しません。肩の外旋・内旋、前腕の回内外、角速度、地面反力は動画からは推定していません。')));
   // 身体寸法
   const bodyRows = [['height', '身長', 'Height', 140, 210, 'cm'], ['weight', '体重', 'Body mass', 45, 130, 'kg'], ['upperArm', '上腕長', 'Upper arm', 22, 42, 'cm'], ['forearm', '前腕長', 'Forearm', 18, 34, 'cm'], ['thigh', '大腿長', 'Thigh', 32, 56, 'cm'], ['shank', '下腿長', 'Shank', 32, 56, 'cm'], ['trunk', '体幹長（股関節中点〜肩）', 'Trunk', 40, 66, 'cm'], ['shoulderW', '肩幅（肩峰間）', 'Shoulder width', 34, 56, 'cm'], ['pelvisW', '骨盤幅', 'Pelvis width', 26, 42, 'cm']];
   const prop = el('label', { class: 'tgl' }, '<input type="checkbox" id="propChk" checked> 身長の変更時に各セグメント長を身長比で再計算する');
@@ -405,7 +413,8 @@ function buildAdjust() {
   // ② 下半身
   box.appendChild(acc('② 下半身 <small>Lower body</small>', false,
     paramRow({ k: 'pivotSink', jp: '軸脚の沈み込み量（膝屈曲, deg）', en: 'Pivot-leg sink', min: 5, max: 70 }),
-    paramRow({ k: 'pelvisShift', jp: '骨盤の並進移動（前方+, cm）', en: 'Pelvis translation', min: -25, max: 25 }),
+    paramRow({ k: 'pelvisShift', jp: '骨盤の並進移動（後方＝投手板側 +, cm）', en: 'Pelvis translation (posterior +)', min: -25, max: 25 }),
+    paramRow({ k: 'pivotDrag', jp: '軸足の引きずり量（FC→BR, 倍率）', en: 'Pivot-foot drag', min: 0.2, max: 1.6, step: 0.05 }),
     paramRow({ k: 'kneeFC', jp: '踏み込み脚 接地時の膝屈曲（deg）', en: 'Lead knee flexion at FC', min: 15, max: 85, cat: '⑤' }),
     paramRow({ k: 'kneeBR', jp: '踏み込み脚 リリース時の膝屈曲（deg）', en: 'Lead knee flexion at BR', min: 0, max: 85, cat: '⑤' }),
     paramRow({ k: 'kneeExt', jp: '踏み込み脚の膝関節伸展量（FC→BR, deg）', en: 'Lead knee extension', min: -30, max: 60, get: P => P.kneeFC - P.kneeBR, set: (P, v) => { P.kneeBR = clamp(P.kneeFC - v, 0, 85); } }),
@@ -651,6 +660,7 @@ const B_PRESETS = {
   lessTilt: ['リリース時の体幹前傾が小さい（20°）', P => { P.fwdBR = 20; }],
   noKneeExt: ['踏み込み脚の膝が伸展しない（FC 45°→BR 55°）', P => { P.kneeFC = 45; P.kneeBR = 55; }],
   lowMER: ['肩関節最大外旋が小さい（150°）', P => { P.MER = 150; }],
+  video: ['動画参照フォーム（2D推定に当てはめ）', P => applyVideoPreset(P)],
   side: ['サイドハンド', P => { Object.assign(P, { slot: 'side' }); for (const k of ['latBR', 'abdBR', 'fwdBR', 'hzBR', 'pronBR']) P[k] = SLOT_PRESETS.side[k]; }],
   fwdRelease: ['リリース位置が前方（+15 cm）', P => { P.releaseFwd = 15; }],
 };
@@ -951,7 +961,23 @@ function buildDoc() {
   <ul class="refs"><li>Space：再生／一時停止、←→：コマ送り（Shiftで10 ms）、[ ]：前後のイベント</li><li>3D画面：ドラッグで回転、右ドラッグ（2本指）で平行移動、ホイール（ピンチ）で拡大縮小、関節や身体をクリックで選択</li><li>タイムラインのイベント（◆）をクリックするとその瞬間の姿勢に移動します。金色の◆は時系列から自動検出したイベントです。</li></ul>`;
 }
 
+function applyVideoPreset(P) { Object.assign(P, clone(VIDEO_PRESET)); P.videoRef = true; }
+function refreshVideoTable() {
+  const box = $('#roVideo'); if (!box || !S.res) return;
+  if (tgtP().hand === 'L') { box.innerHTML = '左投げでは鏡像のため、比較表は右投げに切り替えると表示されます。'; return; }
+  const m = metricsFromRes(S.cmp.on && S.target === 'B' && S.resB ? S.resB : S.res), T = VIDEO_TARGETS;
+  const cols = [[0, 'FC'], [50, 'FC–BR 50%'], [100, 'BR'], [130, 'BR後']];
+  const ix = p => T.pct.indexOf(p);
+  const row = (jp, g, k, only) => `<tr><th>${jp}</th>${cols.map(([p]) => { if (only && !only.includes(p)) return '<td>—</td>'; const v = T[g][k][ix(p)], mv = m[g][k][ix(p)], d = mv - v; return `<td>${v}° / <b>${Math.round(mv)}°</b><small class="${Math.abs(d) > 8 ? 'ng' : ''}">${d >= 0 ? '+' : ''}${Math.round(d)}</small></td>`; }).join('')}</tr>`;
+  const c = videoCost(m), c0 = S.videoCost0 ?? (S.videoCost0 = videoCost(metricsFromRes(analyze(buildModel(defaultParams())))));
+  box.innerHTML = `<table class="vtab"><thead><tr><th>動画 / <b>モデル</b>（差）</th>${cols.map(c => `<th>${c[1]}</th>`).join('')}</tr></thead><tbody>
+    ${row('踏み込み脚の膝屈曲（側方2D）', 'side', 'leadKnee')}${row('軸脚の膝屈曲（側方2D）', 'side', 'pivotKnee')}${row('体幹の前傾（側方2D）', 'side', 'trunkTilt')}
+    ${row('骨盤→踏み込み足の傾き（側方2D）', 'side', 'leadLegIncl')}${row('体幹の側屈（前方2D）', 'front', 'trunkLat', [100, 130])}</tbody></table>
+    <p>リリース時のアーム角（前方2D、水平から）：動画 ${T.front.armAngleBR}° / <b>モデル ${Math.round(m.front.armAngleBR)}°</b>　MKH時の大腿挙上：動画 ${T.mkh.thighAboveHorizontal}° / <b>モデル ${Math.round(m.mkh.thighAboveHorizontal)}°</b></p>
+    <p>動画とのずれ（重み付き二乗和）：<b>${c.toFixed(0)}</b>（文献ベースの初期設定：${c0.toFixed(0)}）</p>`;
+}
 function refreshPanels() {
+  refreshVideoTable();
   for (const r of document.querySelectorAll('#adjBox .param')) r.refresh?.();
   refreshTimingPanel();
   const at = $('#adjTarget'); if (at) at.textContent = S.cmp.on ? `編集対象：モデル${S.target}（比較タブで切替）` : '値を変更すると動作全体を再計算し、角速度グラフ・イベント・指標も更新されます。';

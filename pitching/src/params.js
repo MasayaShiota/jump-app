@@ -14,6 +14,15 @@ export const SLOT_PRESETS = {
   under: { latBR: -26, abdBR: 108, fwdBR: 50, hzBR: 14, pronBR: 35, label: 'アンダーハンド' },
 };
 
+// 動画参照フォーム：利用者提供の投球動画（右投手・セットポジション）の2D姿勢推定値に、
+// 局面ごとの姿勢（FC〜フォロースルーの正規化時間上）が近づくよう tools/videofit.mjs で当てはめた値。
+// 目標値は提供動画の2D推定（①に準ずるが3次元の実測ではない）、パラメータはそれに当てはめた値（docs/video-fit.md）。
+export const VIDEO_PRESET = {
+  slot: 'tq', pronBR: 15, hzBR: 8,
+  strideRatio: 80, kneeFC: 48, tKE: 60, kneeBR: 27, pivotSink: 40, pelvisShift: 24, pivotDrag: 0.4,
+  fwdFC: -5, fwdBR: 39, latFC: -15, latBR: 22, abdBR: 104, elbowFC: 90, legLift: 1.3,
+};
+
 export function defaultParams() {
   return {
     hand: 'R', style: 'set', slot: 'over', env: 'mound',
@@ -30,7 +39,7 @@ export function defaultParams() {
     // ---- ステップ ----
     strideRatio: 83, strideLateral: 8, footAngle: 15, // ⑤
     // ---- 下半身 ----
-    pivotSink: 30, kneeFC: 48, kneeBR: 38, pelvisShift: 0, // ⑤
+    pivotSink: 30, kneeFC: 48, kneeBR: 38, pelvisShift: 0, pivotDrag: 1.0, // ⑤
     // ---- 骨盤・体幹 ----
     pelvisCoil: -10, trunkCoil: -18, pelvisFinal: 110, trunkFinal: 128, // ⑤
     fwdFC: 0, latFC: -6, fwdBR: 36, latBR: 33,  // ⑤

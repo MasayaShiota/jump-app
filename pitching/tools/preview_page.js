@@ -1,0 +1,10 @@
+import * as THREE from 'three'; import { Actor, handState } from '../src/view/actor.js'; import { setupLight, Field } from '../src/view/stage.js'; import { buildMotion, defaultConfig, jointsOf } from '../src/core/motion.js';
+const V = { '3B': [0, .06, 1], '1B': [0, .06, -1], home: [1, .08, .0001], '2B': [-1, .15, .0001], top: [0.0001, 1, .0], fr: [.8, .25, .7], bk: [-.8, .3, -.7], f3: [.8, .2, .7], f1: [.8, .2, -.7], b3: [-.8, .3, .7] };
+window.sheet = async o => {
+  const m = buildMotion({ ...defaultConfig(), ...(o.cfg || {}) }), S = o.size || 420, W = S, H = o.h || Math.round(S * 1.0), cv = document.getElementById('c'), rn = new THREE.WebGLRenderer({ canvas: cv, antialias: true, preserveDrawingBuffer: true }); rn.setSize(W, H); rn.shadowMap.enabled = true; rn.shadowMap.type = THREE.PCFShadowMap; rn.toneMapping = THREE.ACESFilmicToneMapping; rn.toneMappingExposure = 1.0;
+  const sc = new THREE.Scene(); sc.background = new THREE.Color('#f5f6f8'); setupLight(rn, sc); const fd = new Field(); sc.add(fd.group); const a = new Actor(o.actor || {}); Object.assign(a.show, o.show || {}); a.apply(); if (o.sel) a.select(o.sel); sc.add(a.group);
+  const T = o.times || ['MKH', 'FC', 'MER', 'BR', 'FT'], views = o.views || ['3B'], out = document.createElement('canvas'); out.width = W * T.length; out.height = H * views.length; const x = out.getContext('2d'), J = {};
+  for (const [i, t0] of T.entries()) { const t = typeof t0 === 'string' ? m.events[t0] : t0, P = m.poseAt(t), j = jointsOf(P, m.L); a.pose(P, j, m.L, handState(m, t), false, true);
+    for (const [k, v] of views.entries()) { const d = new THREE.Vector3(...V[v]).normalize(), c = o.focus ? j[o.focus].clone() : j.pelvis.clone().add(new THREE.Vector3(o.dx ?? .15, o.dy ?? -.02, 0)), z = o.zoom || 1, cam = new THREE.PerspectiveCamera(24, W / H, .1, 60); cam.position.copy(c).addScaledVector(d, 5.6 / z); if (v === 'top') cam.up.set(0, 0, -1); cam.lookAt(c); rn.render(sc, cam); x.drawImage(cv, i * W, k * H); x.fillStyle = '#123'; x.font = '14px sans-serif'; x.fillText(`${typeof t0 === 'string' ? t0 : ''} ${t.toFixed(0)}ms ${v}`, i * W + 6, k * H + 16); } }
+  return out.toDataURL('image/png');
+};

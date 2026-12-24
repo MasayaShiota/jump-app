@@ -1,0 +1,17 @@
+{
+  "name": "pitching-biomechanics-3d",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "PITCHING BIOMECHANICS 3D - 投球動作のメカニズムを可視化する",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "gifenc": "^1.0.3",
+    "mp4-muxer": "^5.2.2",
+    "three": "^0.188.0"
+  }
+}

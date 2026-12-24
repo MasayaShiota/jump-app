@@ -1,0 +1,6 @@
+// 開発用: 実際の Actor を指定時刻・視点で描画し連続画像を作る。 node tools/preview.mjs out.png '{"cfg":{},"times":[..],"views":["3B"],"size":420,"opt":{}}'
+import { createRequire } from 'node:module'; const { chromium } = createRequire(import.meta.url)(process.env.PW || '/opt/node-tools/node_modules/playwright'); import { build } from 'esbuild'; import fs from 'node:fs'; import path from 'node:path';
+const [out, js] = process.argv.slice(2), opt = JSON.parse(js || '{}'), root = path.resolve(import.meta.dirname, '..');
+const r = await build({ stdin: { contents: fs.readFileSync(root + '/tools/preview_page.js', 'utf8'), resolveDir: root + '/tools', loader: 'js' }, bundle: true, write: false, format: 'iife', loader: { '.bin': 'binary' } });
+const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }), p = await b.newPage(); p.on('console', m => /error|warn/.test(m.type()) && console.log(m.text().slice(0, 600))); p.on('pageerror', e => console.log('ERR', e.stack));
+await p.setContent('<canvas id=c></canvas>'); await p.addScriptTag({ content: r.outputFiles[0].text }); const d = await p.evaluate(o => window.sheet(o), opt); fs.writeFileSync(out, Buffer.from(d.split(',')[1], 'base64')); await b.close();

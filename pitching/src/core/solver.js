@@ -144,6 +144,8 @@ export function solvePose(c, L, opt = {}) {
       const kn = Math.max(1, leg.knee_ + o.kn), knee = leg.hip.clone().addScaledVector(t.d, L.thigh);
       const xT = new V().crossVectors(t.d.clone().negate(), t.ant), s = t.d.clone().applyAxisAngle(xT, kn * D), ank = knee.clone().addScaledVector(s, L.shank);
       const dv = ank.clone().sub(leg.ankle); res[p] = { ank, pole: t.ant, cw, o }; shift.addScaledVector(dv, -cw); ws += cw;
+      // 接地足の足関節角: 足を床に固定したまま、膝角を保って脚全体を足関節まわりに傾ける
+      if (o.an && cw > 0) { const f = p === 'r' ? fR : fL, qd = new Q().setFromAxisAngle(X.clone().applyQuaternion(f.q), o.an * D * cw), r = leg.hip.clone().sub(ank); shift.add(r.clone().applyQuaternion(qd).sub(r)); res[p].pole = t.ant.clone().applyQuaternion(qd); }
     }
     if (ws > 1) shift.divideScalar(ws); pel.add(shift);
     const redo = (p, side, f0) => { const r = res[p], f = { q: f0.q.clone(), mtp: f0.mtp.clone(), ankle: f0.ankle.clone(), heel: f0.heel.clone(), toeFlex: f0.toeFlex }; let pole = poleOf(p);

@@ -20,7 +20,7 @@ const bc = new Map();
 /** パラメータ・キー無しの基準モデル(スライダー絶対値の起点) */
 export function baseline(cfg) { const c = { ...cfg, params: {}, keys: [], hand: 'R', name: '' }, k = JSON.stringify(c); if (!bc.has(k)) { if (bc.size > 6) bc.delete(bc.keys().next().value); bc.set(k, buildMotion(clone(c))); } return bc.get(k); }
 let raf = 0; const dirty = new Set();
-export function rebuild(k = S.edit, now) { dirty.add(k); const go = () => { raf = 0; for (const q of dirty) M[q] = S[q] ? buildMotion(clone(S[q])) : null; dirty.clear(); S.t = clampT(S.t); emit('model'); }; if (now) { cancelAnimationFrame(raf); go(); } else if (!raf) raf = requestAnimationFrame(go); }
+export function rebuild(k = S.edit, now) { dirty.add(k); const go = () => { raf = 0; for (const q of dirty) M[q] = S[q] ? buildMotion(clone(S[q])) : null; dirty.clear(); S.t = clampT(S.t); emit('model'); }; if (now || typeof requestAnimationFrame === "undefined") { if (raf) cancelAnimationFrame(raf); go(); } else if (!raf) raf = requestAnimationFrame(go); }
 export const cur = () => S[S.edit] || S.A, curM = () => M[S.edit] || M.A;
 export const localT = () => S.edit === 'B' && M.B ? S.t + M.B.events[S.cmp.sync] - M.A.events[S.cmp.sync] : S.t;
 export const clampT = t => { const m = M.A; return Math.max(m.t0, Math.min(m.events.FT + 60 < m.t0 + m.n - 1 ? m.t0 + m.n - 1 : m.t0 + m.n - 1, t)); };

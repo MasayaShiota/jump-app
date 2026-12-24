@@ -36,6 +36,7 @@ export function buildMotion(cfg) {
   ch.roll = new Float64Array(n); for (let i = 0; i < n; i++) ch.roll[i] = smoothstep(tBR - 9, tBR, t0 + i);
   const m = { cfg, L, t0, t1, n, ch, leg, tBR, warn };
   m.poseAt = t => { const c = sampleChannels(ch, t0, t), i = Math.min(n - 1, Math.max(0, t - t0)); return solvePose(c, L, legOpt(m, c, i)); };
+  m.sampleCh = (c, t) => lerpAt(ch[c], t - t0);
   computeSeries(m); m.events = detectEvents(m); m.metrics = computeMetrics(m);
   return m;
 }

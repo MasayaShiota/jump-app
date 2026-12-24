@@ -19,3 +19,5 @@ export function computeMetrics(m) {
   return r;
 }
 export { at as sampleAt };
+/** 派生角(肩の屈曲/伸展)は内部で連続化しているため、表示・CSV では −180〜180° に戻す */
+export const showAngle = (k, v) => k === 'shFlex' || k === 'glFlex' ? ((v + 180) % 360 + 360) % 360 - 180 : v;

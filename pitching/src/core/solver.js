@@ -159,9 +159,9 @@ export function solvePose(c, L, opt = {}) {
   const c7 = new V(0, L.thorax, -0.01 * k).applyQuaternion(qT).add(thx);
   const qNeck = qT.clone().slerp(qH, 0.45), head = new V(0, L.neck, 0.022 * k).applyQuaternion(qNeck).add(c7);
   // 肩甲帯
-  const scap = (side, pro, up) => { const sc = new V(side * L.scX, L.scH, L.scZ), v = new V(side * (L.shoulderHalf - L.scX), L.shY - L.scH, L.shZ - L.scZ);
-    const q = qy(-side * pro).multiply(qz(side * up * 0.55)); return { sc: sc.clone().applyQuaternion(qT).add(thx), sh: v.applyQuaternion(q).add(sc).applyQuaternion(qT).add(thx), q: qT.clone().multiply(q) }; };
-  const sR = scap(-1, c.sPro, c.sUp), sL = scap(1, c.lPro, c.lUp);
+  const scap = (side, pro, up, post = 0) => { const sc = new V(side * L.scX, L.scH, L.scZ), v = new V(side * (L.shoulderHalf - L.scX), L.shY - L.scH, L.shZ - L.scZ);
+    const q = qy(-side * pro).multiply(qz(side * up * 0.55)); return { sc: sc.clone().applyQuaternion(qT).add(thx), sh: v.applyQuaternion(q).add(sc).applyQuaternion(qT).add(thx), q: qT.clone().multiply(q).multiply(qx(-post * 0.5)) }; };
+  const sR = scap(-1, c.sPro, c.sUp, c.sPost), sL = scap(1, c.lPro, c.lUp);
   let aR = { hab: c.rhab, abd: c.rabd, er: c.rer, elb: c.relb, pro: c.rpro, wf: c.rwf, wu: c.rwu }, aL = { hab: c.lhab, abd: c.labd, er: c.ler, elb: c.lelb, pro: c.lpro, wf: c.lwf, wu: 0 };
   let arR = armFK(sR.sh, qT, -1, L, aR), arL = armFK(sL.sh, qT, 1, L, aL);
   if (c.join > 0.001) {
@@ -173,6 +173,10 @@ export function solvePose(c, L, opt = {}) {
     const pocket = new V(0.0, -0.135, 0.062).multiplyScalar(k).applyQuaternion(arL.qH).add(arL.wrist), fk = arR; aR.pro = mix(aR.pro, JOIN.rpro); let tR = pocket.clone();
     for (let i = 0; i < 6; i++) { const off = arR.h.clone().multiplyScalar(0.122 * k).addScaledVector(arR.palm, 0.046 * k); tR = pocket.clone().sub(off);
       const r = armIKTo(fk, sR.sh, fk.wrist.clone().lerp(tR, w), -1, L, aR, qT); arR = r[0]; if (i === 5) aR = r[1]; }
+  }
+  if (c.join > 0.001 && c.kAny) { // 両手接合中のユーザー編集: IK 後の角度へ差分を加える
+    const w = c.join, ad = (a, m) => { const r = { ...a }; for (const q in m) if (c['k_' + m[q]]) r[q] = (r[q] ?? 0) + c['k_' + m[q]] * w; return r; };
+    aR = ad(aR, { hab: 'rhab', abd: 'rabd', er: 'rer', elb: 'relb' }); aL = ad(aL, { hab: 'lhab', abd: 'labd', er: 'ler', elb: 'lelb' }); arR = armFK(sR.sh, qT, -1, L, aR); arL = armFK(sL.sh, qT, 1, L, aL);
   }
   const sa = shoulderAngles(qT, -1, arR.d, arR.b); aR.flex = sa.flex; aL.flex = shoulderAngles(qT, 1, arL.d, arL.b).flex;
   // 投球手中のボール中心。リリース直前 8ms で指先へ転がる(Matsuo et al. 2018)

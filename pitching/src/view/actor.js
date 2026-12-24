@@ -2,10 +2,10 @@
 import * as THREE from 'three';
 import { loadAssets, ballTexture } from './assets.js';
 import { RigState, BONES } from './rig.js';
-import { JOINTS } from '../core/motion.js';
+import { vecAt } from '../core/motion.js';
 
 export const THEME = {
-  std: { up: '#cfd4da', low: '#15203f', joint: '#41464f', shoe: '#22262e', sole: '#e9ebee', lace: '#f2f2f2', glove: '#8a5530', bone: '#1f3b73', knob: '#e8c66a' },
+  std: { up: '#cfd4da', low: '#15203f', joint: '#41464f', shoe: '#22262e', sole: '#e9ebee', lace: '#f2f2f2', glove: '#8a5530', bone: '#1f3b73', knob: '#9db1d3' },
   A: { up: '#7d93bd', low: '#0c1c3f', joint: '#2b3550', shoe: '#101828', sole: '#c8d2e4', lace: '#dfe6f2', glove: '#33456b', bone: '#1d3f86', knob: '#7fa2e8' },
   B: { up: '#e59a93', low: '#8e1420', joint: '#5a2329', shoe: '#3a1014', sole: '#f1d3d0', lace: '#fae8e6', glove: '#a8443f', bone: '#c2202f', knob: '#f2a29a' },
 };
@@ -37,9 +37,10 @@ export class Actor {
     this.headRing = null; for (const m of [this.bones, this.knobs]) { m.frustumCulled = false; m.castShadow = !ghost; this.group.add(m); }
     this.show = { body: true, skeleton: false, glove: true, ball: true, part: 'all', xray: false }; this.setTheme(theme); this.opacity = 1; this.apply();
   }
-  setTheme(t, tint) { const T = { ...THEME[t] }; this.theme = t; for (const [u, k] of [['uUp', 'up'], ['uLow', 'low'], ['uJoint', 'joint'], ['uShoe', 'shoe'], ['uSole', 'sole'], ['uLace', 'lace'], ['uGlove', 'glove']]) this.U[u].value.set(tint || T[k]); this.bones.material.color.set(tint || T.bone); this.knobs.material.color.set(tint || T.knob); }
+  setTheme(t, tint) { const T = { ...THEME[t] }; this.theme = t; for (const [u, k] of [['uUp', 'up'], ['uLow', 'low'], ['uJoint', 'joint'], ['uShoe', 'shoe'], ['uSole', 'sole'], ['uLace', 'lace'], ['uGlove', 'glove']]) this.U[u].value.set(tint || T[k]); this.bones.material.color.set(tint || T.bone); this.knobCol = [tint || T.knob, tint || T.bone]; this.paintKnobs(); }
+  paintKnobs() { const c = new THREE.Color(); for (let i = 0; i <= KNOBS.length; i++) this.knobs.setColorAt(i, c.set(i === KNOBS.length ? this.knobCol[1] : KNOBS[i][0] === this.selId ? '#f0b41e' : this.knobCol[0])); this.knobs.instanceColor.needsUpdate = true; }
   setOpacity(o) { this.opacity = o; for (const m of [...Object.values(this.mats), this.bones.material, this.knobs.material]) { const t = o < .999; if (m.transparent !== t) { m.transparent = t; m.needsUpdate = true; } m.opacity = o; m.depthWrite = true; } this.apply(); }
-  select(joint) { this.U.uSel.value = joint && this.A.jid[joint] !== undefined ? this.A.jid[joint] : -1; }
+  select(joint) { if (this.selId !== joint) { this.selId = joint; this.paintKnobs(); } this.U.uSel.value = joint && this.A.jid[joint] !== undefined ? this.A.jid[joint] : -1; }
   apply() {
     const s = this.show, p = s.part, b = s.body && p !== 'ball'; this.mesh.body.visible = b; this.mesh.hand.visible = b && p !== 'low'; this.mesh.handL.visible = b && p === 'all' && !s.glove; this.mesh.glove.visible = s.glove && p === 'all' && (b || s.skeleton); this.mesh.shoeR.visible = this.mesh.shoeL.visible = b && p !== 'arm'; this.ball.visible = s.ball && p !== 'low'; this.bones.visible = this.knobs.visible = s.skeleton && p !== 'ball';
     const dt = !s.xray; for (const m of [this.bones, this.knobs]) { m.material.depthTest = dt; m.renderOrder = dt ? 0 : 5; if (!dt && !m.material.transparent) { m.material.transparent = true; m.material.needsUpdate = true; } }
@@ -56,8 +57,10 @@ export class Actor {
   }
   dispose() { this.group.removeFromParent(); this.skel.dispose(); for (const m of Object.values(this.mats)) m.dispose(); this.bones.dispose(); this.knobs.dispose(); }
 }
-/** 時刻 t の手指・ボール状態 */
-export function handState(m, t) {
-  const r = m.tBR, ss = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); }, i = Math.min(m.n - 1, Math.max(0, t - m.t0)), b = m.J.ball, k = Math.min(m.n - 2, i | 0), f = i - k, p = new THREE.Vector3(...[0, 1, 2].map(d => b[k * 3 + d] + (b[k * 3 + 3 + d] - b[k * 3 + d]) * f));
-  const ext = ss(r - 10, r + 1, t); return { ext, relax: ss(r + 6, r + 70, t), ballPos: p, ballQ: t > r ? null : null };
+/** 時刻 t の手指・ボール状態。リリース後は弾道位置 + バックスピン(表示用 約2200 rpm の仮定) */
+const SEAM = new THREE.Quaternion().setFromEuler(new THREE.Euler(.35, .2, 1.57)), SPIN = 2200 / 60 * 2 * Math.PI / 1000;
+export function handState(m, t, P) {
+  const r = m.tBR, ss = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); }; let q;
+  if (t <= r) q = P.armR.qH.clone().multiply(SEAM); else { m._relQ ||= m.poseAt(r).armR.qH.clone().multiply(SEAM); q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (t - r) * SPIN).multiply(m._relQ); }
+  return { ext: ss(r - 10, r + 1, t), relax: ss(r + 6, r + 70, t), ballPos: t <= r ? P.ball.clone() : vecAt(m.J.ball, t - m.t0), ballQ: q };
 }

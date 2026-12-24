@@ -2,8 +2,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { groundY } from '../core/solver.js';
-export function setupLight(renderer, scene) {
-  const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), .06).texture; scene.environmentIntensity = .42; pm.dispose();
+export function makeEnv(renderer) { const pm = new THREE.PMREMGenerator(renderer), t = pm.fromScene(new RoomEnvironment(), .06).texture; pm.dispose(); return t; }
+export function setupLight(scene) {
+  scene.environmentIntensity = .42;
   const key = new THREE.DirectionalLight('#fff6ea', 2.15); key.position.set(2.2, 5.4, 3.6); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); const c = key.shadow.camera; c.left = -2.4; c.right = 2.4; c.top = 2.6; c.bottom = -2.2; c.near = 1; c.far = 13; key.shadow.bias = -.0004; key.shadow.normalBias = .018; key.shadow.radius = 5; key.target.position.set(.8, .6, 0);
   const rim = new THREE.DirectionalLight('#cfdcff', 1.1); rim.position.set(-4, 3.2, -4); const fill = new THREE.DirectionalLight('#ffffff', .35); fill.position.set(5, 1.5, -3); scene.add(key, key.target, rim, fill); return { key, rim, fill };
 }
@@ -25,7 +26,7 @@ export class Field {
   }
   h(x, z) { // 表示用曲面: 前方は規則の傾斜、周縁へ滑らかに接続
     const cx = .457, r = Math.hypot(x - cx, z), e = 1 - smooth(1.35, 2.743, r), f = groundY(Math.max(x, 0), true); const back = x < 0 ? -.0 * x : 0; const flat = -.254; const edge = Math.abs(z) > .95 || x < -.5 ? e : 1; const zz = smooth(.55, 2.7, Math.abs(z)), xb = x < -.45 ? smooth(.45, 2.3, -x) : 0, w = Math.max(zz, xb); void edge; void back; return f + (flat - f) * w; }
-  setMound(m) { this.isMound = m; const y = m ? -.254 : 0; this.ground.position.y = y - .002; this.grid.position.y = y + .001; this.home.position.y = y + .003; this.arrow.position.y = m ? groundY(2.0, true) - .03 : .004; this.arrow.rotation.z = 0; this.apply(); this.arrow.position.y = m ? this.h(2.72, 1.15) + .06 : .004; }
+  setMound(m) { if (this.isMound === m) return; this.isMound = m; const y = m ? -.254 : 0; this.ground.position.y = y - .002; this.grid.position.y = y + .001; this.home.position.y = y + .003; this.arrow.position.y = m ? groundY(2.0, true) - .03 : .004; this.arrow.rotation.z = 0; this.apply(); this.arrow.position.y = m ? this.h(2.72, 1.15) + .06 : .004; }
   apply() { const s = this.show; this.mound.visible = this.isMound && s.mound; this.ground.visible = s.ground; this.grid.visible = s.grid; }
 }
 function smooth(a, b, x) { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); }

@@ -77,6 +77,7 @@ export function applyParams(b, cfg, L, warn, tBR) {
       all.forEach((q, i) => { const pv = all[i - 1], nx = all[i + 1]; if (q[1] && (!pv || q[0] - pv[0] > R)) kn.push([q[0] - R, 0]); if (kn.length && kn[kn.length - 1][0] >= q[0]) kn.pop(); kn.push(q); if (q[1] && (!nx || nx[0] - q[0] > R)) kn.push([q[0] + R, 0]); });
       const kk = []; for (const q of kn.sort((a, w) => a[0] - w[0])) if (!kk.length || q[0] - kk[kk.length - 1][0] > .5) kk.push(q);
       const off = smooth(samplePchip(kk, t0, n), t0, 5), a = d.leg ? legCh()[d.leg] : own(d.ch), s = d.sign || 1; for (let i = 0; i < n; i++) a[i] += s * off[i];
+      if (d.ch === 'rfyaw') ch.k_rfyaw = off;
       if (ARM_CH.has(d.ch)) { ch['k_' + d.ch] = off; ch.kAny ||= new Float64Array(n).fill(1); }
     }
   }

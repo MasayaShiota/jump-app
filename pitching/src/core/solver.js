@@ -94,6 +94,19 @@ function footPose(L, x, y, z, yaw, pit, slope) { // MTP基準
   const heel = new V(0, -L.mtpH, -L.mtpFwd - L.heelBack).applyQuaternion(q).add(mtp);
   return { q, mtp, ankle, heel, toeFlex: 0 };
 }
+/** 軸足: 足関節底屈 rpf と足趾屈曲 rtf を下腿に対して保つ。足先(趾尖・MTP)の最下点を床+rfy に置く。 */
+function holdFoot(f0, leg0, c, L, mound, solve) {
+  const w = Math.min(1, c.rhold), lift = c.rfy * L.k, tf = f0.toeFlex * (1 - w) - c.rtf * w, x = c.rfx * L.k, z = c.rfz * L.k; let leg = leg0, f = f0;
+  const y0 = groundY(x, mound) + lift, rel = qy(-(c.k_rfyaw || 0)).multiply(qx(c.rpf));
+  for (let i = 0; i < 6; i++) {
+    const q = f0.q.clone().slerp(leg.qS.clone().multiply(rel), w), tip = new V(0, 0, L.toe).applyQuaternion(qx(-tf)).applyQuaternion(q);
+    const down = -tip.y + 0.012 * L.k, d = down - L.mtpH, h = L.mtpH + (d + Math.sqrt(d * d + 0.0004)) / 2 * w; // なめらかな max
+    const mtp = new V(x, y0 + h, z);
+    f = { q, mtp, ankle: new V(0, L.ankleH - L.mtpH, -L.mtpFwd).applyQuaternion(q).add(mtp), heel: new V(0, -L.mtpH, -L.mtpFwd - L.heelBack).applyQuaternion(q).add(mtp), toeFlex: tf };
+    leg = solve(f);
+  }
+  return f;
+}
 function solveLeg(hip, foot, L, pole, side, qP) {
   let ank = foot.ankle, ik = twoBone(hip, ank, L.thigh, L.shank, pole);
   const maxR = 0.993;
@@ -130,10 +143,12 @@ export function solvePose(c, L, opt = {}) {
     // 踵が床面を貫通しない
     f.toeFlex = Math.max(0, Math.min(55, c[p + 'fpit'])) * Math.max(0, 1 - lift / 0.06);
     const hy = f.heel.y - groundY(f.heel.x, mound); if (hy < 0 && c[p + 'fpit'] < 0) { f.mtp.y -= hy; f.ankle.y -= hy; f.heel.y -= hy; } return f; };
-  const fR = mk('r'), fL = mk('l');
+  let fR = mk('r'); const fL = mk('l');
   const poleOf = p => new V(Math.sin(c[p + 'kaz'] * D) * Math.cos(c[p + 'kel'] * D), Math.sin(c[p + 'kel'] * D), Math.cos(c[p + 'kaz'] * D) * Math.cos(c[p + 'kel'] * D));
   const hipAt = side => new V(side * L.hipHalf, 0, 0).applyQuaternion(qP).add(pel);
-  let legR = solveLeg(hipAt(-1), fR, L, poleOf('r'), -1, qP), legL = solveLeg(hipAt(1), fL, L, poleOf('l'), 1, qP);
+  let legR = solveLeg(hipAt(-1), fR, L, poleOf('r'), -1, qP);
+  if (c.rhold > .001) { fR = holdFoot(fR, legR, c, L, mound, f => solveLeg(hipAt(-1), f, L, poleOf('r'), -1, qP)); legR = solveLeg(hipAt(-1), fR, L, poleOf('r'), -1, qP); }
+  let legL = solveLeg(hipAt(1), fL, L, poleOf('l'), 1, qP);
   // 下肢の角度調整(FK) → 接地足は固定し骨盤を移動(閉鎖性運動連鎖)
   const oR = opt.legOff?.r, oL = opt.legOff?.l;
   if (oR || oL) {

@@ -1,5 +1,5 @@
 // 自動生成: tools/build.mjs
-const C = 'pb3d-298c88c9fc8c', F = ['./', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
+const C = 'pb3d-cd53211dc9cb', F = ['./', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(F.map(u => new Request(u, { cache: 'reload' })))).then(() => skipWaiting())));
 addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('pb3d-') && n !== C).map(n => caches.delete(n)))).then(() => clients.claim())));
 addEventListener('fetch', e => {

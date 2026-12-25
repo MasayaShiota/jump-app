@@ -1,7 +1,7 @@
 // アームスロット別の調整。リリース前後の腕・体幹(LM法)と、最大外旋〜リリースで頭の高さを一定にする骨盤高を交互に解く。
 // node tools/slots.mjs [slot out.json]
 import { optimize } from './optimize.mjs'; import fs from 'node:fs';
-const T = { overhand: { el: -2.8, hab: 12, habMER: 4 }, threequarter: { slot: 40, latBR: 16, latMER: 18, fwd: 46.5, abd: 91, hab: 10, habMER: 2, el: -2.3 }, sidearm: { slot: 10, latBR: 1, latMER: 3, fwd: 32, fwdM: 24, tilt: null, abd: 89, rotBR: 118, mer: 182, erBR: 122, el: -1 }, underhand: { slot: -22, latBR: -27, latMER: -24, fwd: 46, fwdM: 34, tilt: null, abd: 90, rotBR: 116, mer: 180, erBR: 122, el: 1.5, speed: 34 } };
+const T = { overhand: { el: -2.8, hab: 10, habW: .15, habMER: -2 }, threequarter: { slot: 40, latBR: 16, latMER: 18, fwd: 40, abd: 91, hab: 10, habW: .15, habMER: -2, el: -2.3 }, sidearm: { slot: 10, latBR: 1, latMER: 3, fwd: 32, fwdM: 24, tilt: null, abd: 89, rotBR: 118, mer: 182, erBR: 122, el: -1 }, underhand: { slot: -22, latBR: -27, latMER: -24, fwd: 46, fwdM: 34, tilt: null, abd: 90, rotBR: 116, mer: 180, erBR: 122, el: 1.5, speed: 34 } };
 function solveSlot(slot) {
   let py = null, r;
   for (let it = 0; it < 3; it++) {

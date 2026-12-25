@@ -1,0 +1,10 @@
+// アプリのアイコンをモデルのリリース姿勢から作る: node tools/icons.mjs
+import { createRequire } from 'node:module'; import path from 'node:path'; import { buildMotion, defaultConfig, vecAt } from '../src/core/motion.js';
+const root = path.resolve(import.meta.dirname, '..'), pw = createRequire(import.meta.url)(process.env.PW || '/opt/node-tools/node_modules/playwright');
+const m = buildMotion(defaultConfig()), x = m.events.BR - m.t0 - 1, J = k => { const v = vecAt(m.J[k], x); return [v.x, -v.y]; };
+const P = ['toL', 'toR', 'heL', 'headTop', 'ball', 'haR'].map(J), X = P.map(p => p[0]), Y = P.map(p => p[1]), x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y);
+const svg = (fill) => { const k = 512 * fill / Math.max(x1 - x0, y1 - y0), q = ([a, b]) => `${(256 + (a - (x0 + x1) / 2) * k).toFixed(1)},${(256 + (b - (y0 + y1) / 2) * k).toFixed(1)}`, L = (ks, w, c) => `<polyline points="${ks.map(j => q(J(j))).join(' ')}" stroke="${c}" stroke-width="${w * k}"/>`, [bx, by] = q(J('ball')).split(','), [hx, hy] = q(J('head').map((v, i) => v * -.1 + J('headTop')[i] * 1.1)).split(',');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#07152E"/><g fill="none" stroke-linecap="round" stroke-linejoin="round">${L(['shL', 'elL', 'wrL'], .085, '#8fa0ba')}${L(['hipR', 'knR', 'anR', 'toR'], .115, '#8fa0ba')}${L(['hipL', 'knL', 'anL', 'toL'], .13, '#fff')}${L(['pelvis', 'thx', 'c7'], .17, '#fff')}${L(['c7', 'shR', 'elR', 'wrR'], .095, '#fff')}</g><circle cx="${hx}" cy="${hy}" r="${.12 * k}" fill="#fff"/><circle cx="${bx}" cy="${by}" r="${.085 * k}" fill="#E8C66A"/></svg>`; };
+const b = await pw.chromium.launch(), p = await b.newPage();
+for (const [f, s, fill] of [['icons/icon-192.png', 192, .74], ['icons/icon-512.png', 512, .74], ['icons/icon-maskable-512.png', 512, .56], ['icons/apple-touch-icon.png', 180, .7], ['src/data/icon256.png', 256, .7]]) { await p.setViewportSize({ width: s, height: s }); await p.setContent(`<style>body{margin:0}svg{display:block;width:${s}px;height:${s}px}</style>${svg(fill)}`); await p.screenshot({ path: `${root}/${f}` }); }
+await b.close();

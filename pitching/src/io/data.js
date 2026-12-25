@@ -22,7 +22,16 @@ export function parseJointCsv(txt) {
   for (const id in JN) { const k = h.indexOf(JN[id] + '_x_m'); if (k >= 0) joints[id] = { k, a: new Float32Array(n * 3) }; } rows.slice(1).forEach((r, i) => { const c = r.split(','); time.push(+c[ti]); for (const id in joints) for (let d = 0; d < 3; d++) joints[id].a[i * 3 + d] = +c[joints[id].k + d]; });
   return { time, joints: Object.fromEntries(Object.entries(joints).map(([k, v]) => [k, v.a])) };
 }
-export function download(name, data, type = 'text/csv;charset=utf-8') { const b = data instanceof Blob ? data : new Blob(type.startsWith('text/csv') ? ['\uFEFF', data] : [data], { type }), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 8000); }
+const SAVE_ERR = { rate_limited: '保存の確認が続いています。少し待ってからやり直してください', too_large: 'ファイルが大きすぎます。解像度か区間を小さくしてください', host_unavailable: 'このアプリでは保存できません。ブラウザかPCで開いてください' };
+/** 保存できたら true、利用者が取り消したら false。それ以外は例外。 */
+export async function download(name, data, type = 'text/csv;charset=utf-8') {
+  const b = data instanceof Blob ? data : new Blob(type.startsWith('text/csv') ? ['\uFEFF', data] : [data], { type });
+  if (globalThis.claude?.use) {
+    const d = await globalThis.claude.use('downloads'); if (!d) throw new Error('この画面ではファイルを保存できません。Claudeにログインして開いてください');
+    try { await d.save({ filename: name, data: b }); return true; } catch (e) { if (e?.code === 'declined') return false; throw new Error(SAVE_ERR[e?.code] || 'ファイルを保存できませんでした', { cause: e }); }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 8000); return true;
+}
 /** 無圧縮 ZIP */
 export function zip(files) {
   const T = zip.t ||= Uint32Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; }), crc = u => { let c = ~0; for (const b of u) c = T[(c ^ b) & 255] ^ (c >>> 8); return ~c >>> 0; }, out = [], cd = []; let off = 0; const en = new TextEncoder();

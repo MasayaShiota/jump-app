@@ -22,7 +22,7 @@ var AFTER_FINAL_DAYS = 30;     // 「最終」後の同じ部位の報告を同�
 var SAME_PART_DAYS = 180;      // 同じ部位の未完了のケガに結びつける間隔
 var OTHER_PART_DAYS = 60;      // 部位の表記が違うとき、直近のケガに結びつける間隔
 
-// 「過去のケガ」から除く体調不良の言葉（故障部位、または部位が「なし」のときの故障状況で判定）
+// 今日の報告と「過去のケガ」から除く体調不良の言葉（故障部位、または部位が「なし」のときの故障状況で判定）
 var ILLNESS = /体調不良|風邪|かぜ|カゼ|インフル|コロナ|発熱|胃腸炎|ノロウイルス|溶連菌|嘔吐|下痢|腹痛/;
 
 function doGet() {
@@ -188,7 +188,7 @@ function nameKey_(name) {
 function groupToday_(rows, today) {
   var byKey = {};
   var players = [];
-  rows.filter(function (r) { return r.ts.slice(0, 10) === today; })
+  rows.filter(function (r) { return r.ts.slice(0, 10) === today && !isIllness_(r); })
     .sort(function (a, b) { return a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0; })
     .forEach(function (r) {
       var key = nameKey_(r.name);

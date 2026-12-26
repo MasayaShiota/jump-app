@@ -187,7 +187,7 @@
     renderHistory(v);
   }
   function renderList(v) {
-    if (!data.players.length) return v.appendChild(note('今日の報告はまだありません。'));
+    if (!data.players.length) return v.appendChild(note('今日のケガの報告はありません。'));
     v.appendChild(el('ul', 'list', data.players.map(function (p) {
       var b = el('button', 'player', [el('b', '', p.name), el('time', '', p.reports[0].ts.slice(11, 16)), chip(p.reports[0].status)]);
       b.type = 'button';

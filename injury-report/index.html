@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --ground: #eef1ee; --paper: #fff; --ink: #17241d; --sub: #55645b; --line: #d5dcd7;
+    --board: #14402f; --ok: #17663f; --ok-bg: #dff0e5; --mid: #7a4b00; --mid-bg: #fdeecb;
+    --no: #a3231c; --no-bg: #fbe1de; --plain-bg: #e6eae7;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--ground); color: var(--ink); line-height: 1.5;
+    font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 3px solid #e2a100; outline-offset: 2px; }
+  header { position: sticky; top: 0; z-index: 1; background: var(--board); color: #fff; }
+  .bar { max-width: 640px; margin: auto; padding: 10px 16px; display: flex; align-items: center; gap: 12px; min-height: 64px; }
+  .bar > div { flex: 1; min-width: 0; }
+  h1 { font-size: 20px; line-height: 1.3; margin: 0; overflow-wrap: anywhere; }
+  .meta { font-size: 13px; color: #cfe0d7; font-variant-numeric: tabular-nums; }
+  .bar button { flex: none; min-height: 44px; border-radius: 8px; font-weight: 600; font-size: 15px; padding: 0 14px; }
+  #refresh { background: #fff; color: var(--board); border: 0; }
+  #refresh:disabled { opacity: .65; }
+  #back { background: transparent; color: #fff; border: 1px solid #7fa091; }
+  main { max-width: 640px; margin: auto; padding: 16px 16px 48px; }
+  .note { color: var(--sub); padding: 32px 8px; text-align: center; }
+  #error { background: var(--no-bg); color: var(--no); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; }
+  .list { list-style: none; margin: 0; padding: 0; background: var(--paper); border-radius: 12px; overflow: hidden; }
+  .list li + li { border-top: 1px solid var(--line); }
+  .player { width: 100%; min-height: 64px; display: flex; align-items: center; gap: 12px; text-align: left;
+    background: none; border: 0; padding: 10px 16px; }
+  .player:active { background: var(--ground); }
+  .player:focus-visible { outline-offset: -3px; }
+  .player b { flex: 1; min-width: 0; font-size: 18px; overflow-wrap: anywhere; }
+  .player time { color: var(--sub); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .chip { border-radius: 6px; padding: 2px 9px; font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--plain-bg); }
+  .chip.ok { background: var(--ok-bg); color: var(--ok); }
+  .chip.mid { background: var(--mid-bg); color: var(--mid); }
+  .chip.no { background: var(--no-bg); color: var(--no); }
+  .card { background: var(--paper); border-radius: 12px; padding: 4px 16px 16px; margin-bottom: 14px; }
+  .card h2 { font-size: 18px; margin: 0; padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  .card .at { font-size: 13px; color: var(--sub); padding: 10px 0 0; margin: 0; }
+  dl { margin: 0; }
+  .row { display: grid; grid-template-columns: 6em 1fr; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; padding-bottom: 0; }
+  dt { color: var(--sub); font-size: 14px; line-height: 24px; }
+  dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+  dd small { display: block; font-weight: 400; font-size: 14px; color: var(--sub); font-variant-numeric: tabular-nums; }
+  .board { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 14px 0 0; }
+  .board div { border-radius: 8px; text-align: center; padding: 8px 2px; background: var(--plain-bg); }
+  .board dt { font-size: 13px; line-height: 1.4; color: inherit; }
+  .board dd { font-size: 16px; min-height: 44px; display: grid; place-content: center; line-height: 1.25; }
+  .board dd small { font-size: 12px; color: inherit; }
+  .board .ok { background: var(--ok-bg); color: var(--ok); }
+  .board .mid { background: var(--mid-bg); color: var(--mid); }
+  .board .no { background: var(--no-bg); color: var(--no); }
+  .primary { width: 100%; min-height: 52px; border: 0; border-radius: 10px; background: var(--board); color: #fff; font-weight: 600; font-size: 17px; }
+  form { background: var(--paper); border-radius: 12px; padding: 20px 16px; }
+  form input { width: 100%; min-height: 48px; font-size: 16px; padding: 0 12px; margin: 6px 0 14px; border: 1px solid #8a978f; border-radius: 8px; background: #fff; }
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <button id="back" type="button" hidden>戻る</button>
+  <div><h1 id="title">ケガ報告</h1><div class="meta" id="meta"></div></div>
+  <button id="refresh" type="button" hidden>更新</button>
+</div></header>
+<main>
+  <div id="error" role="alert" hidden></div>
+  <div id="view" aria-live="polite"></div>
+</main>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var state = { view: 'list', key: '' };
+  var data = null;        // 今日の報告
+  var history = null;     // { key, injuries }
+  var busy = 0;
+  var needPass = false;
+  var warmed = false;
+  var passcode = '';
+  try { passcode = localStorage.getItem('injury-pass') || ''; } catch (e) {}
+
+  // シートの文字は必ずテキストとして入れる（HTMLとして解釈させない）
+  function el(tag, cls, kids) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    [].concat(kids == null ? [] : kids).forEach(function (k) {
+      n.appendChild(typeof k === 'string' ? document.createTextNode(k) : k);
+    });
+    return n;
+  }
+  function row(label, value) { return el('div', 'row', [el('dt', '', label), el('dd', '', value)]); }
+  function chip(status) {
+    var c = { '改善': 'ok', '最終': 'ok', '新規': 'mid', '悪化': 'no' }[status] || '';
+    return el('span', 'chip ' + c, status || '未記入');
+  }
+  function partText(r) {
+    var part = r.part || '未記入';
+    return /^(左|右|両側)$/.test(r.side) ? part + '（' + r.side + '）' : part;
+  }
+  function ability(label, value) {
+    var c = value === '不可能' ? 'no' : value === '可能' ? 'ok' : value ? 'mid' : '';
+    var m = (value || '未記入').match(/^(.+?)(（.+）)?$/);
+    return el('div', c, [el('dt', '', label), el('dd', '', m[2] ? [el('span', '', m[1]), el('small', '', m[2])] : m[1])]);
+  }
+  function note(text) { return el('p', 'note', text); }
+
+  function call(fn, args, done) {
+    busy++; $('refresh').disabled = true; $('refresh').textContent = '更新中';
+    var finish = function () {
+      busy--;
+      if (!busy) { $('refresh').disabled = false; $('refresh').textContent = '更新'; }
+    };
+    google.script.run
+      .withSuccessHandler(function (res) {
+        finish();
+        if (res && res.error) return onDenied(res.error);
+        done(res);
+      })
+      .withFailureHandler(function () {
+        finish();
+        showError('読み込めませんでした。通信状況を確認して「更新」を押してください。');
+      })[fn].apply(null, [passcode].concat(args));
+  }
+  function showError(text) { $('error').textContent = text; $('error').hidden = !text; }
+  function onDenied(code) {
+    if (code === 'locked') return showError('合言葉の間違いが続いたため停止しています。10分ほど待ってから開き直してください。');
+    if (code === 'setup') return showError('合言葉が未設定です。管理者がスクリプト プロパティ PASSCODE に8文字以上で設定してください。');
+    showError(passcode ? '合言葉が違います。' : '');
+    passcode = ''; needPass = true; data = null; history = null;
+    render();
+  }
+
+  function loadToday() {
+    showError('');
+    call('getToday', [], function (res) {
+      needPass = false; data = res;
+      try { localStorage.setItem('injury-pass', passcode); } catch (e) {}
+      if (state.view !== 'list' && !player()) state = { view: 'list', key: '' };
+      render();
+      if (!warmed) {
+        warmed = true;
+        google.script.run.withFailureHandler(function () {}).warmUp(passcode);
+      }
+    });
+  }
+  function loadHistory() {
+    var key = state.key;
+    call('getHistory', [key], function (res) {
+      if (state.key !== key) return;
+      history = { key: key, injuries: res.injuries };
+      render();
+    });
+  }
+  function player() {
+    return data && data.players.filter(function (p) { return p.key === state.key; })[0];
+  }
+
+  function go(next) {
+    apply(next);
+    if (google.script.history) google.script.history.push(next, {}, next.view === 'list' ? '' : next.view);
+  }
+  function apply(next) {
+    state = next;
+    if (state.view !== 'list' && data && !player()) state = { view: 'list', key: '' };
+    showError(''); render(); window.scrollTo(0, 0);
+    if (state.view === 'history' && (!history || history.key !== state.key)) loadHistory();
+  }
+
+  function render() {
+    var p = player();
+    var v = $('view');
+    v.textContent = '';
+    $('back').hidden = needPass || state.view === 'list';
+    $('refresh').hidden = needPass;
+    $('meta').textContent = data ? (p && state.view === 'history' ? p.name : data.today) + '　' + data.updatedAt + ' 更新' : '';
+    $('title').textContent = !p || needPass ? '今日のケガ報告'
+      : state.view === 'history' ? '過去のケガ' : p.name;
+    if (needPass) return v.appendChild(passForm());
+    if (!data) return v.appendChild(note('読み込んでいます'));
+    if (state.view === 'list' || !p) return renderList(v);
+    if (state.view === 'detail') return renderDetail(v, p);
+    renderHistory(v);
+  }
+  function renderList(v) {
+    if (!data.players.length) return v.appendChild(note('今日の報告はまだありません。'));
+    v.appendChild(el('ul', 'list', data.players.map(function (p) {
+      var b = el('button', 'player', [el('b', '', p.name), el('time', '', p.reports[0].ts.slice(11, 16)), chip(p.reports[0].status)]);
+      b.type = 'button';
+      b.onclick = function () { go({ view: 'detail', key: p.key }); };
+      return el('li', '', b);
+    })));
+  }
+  function renderDetail(v, p) {
+    p.reports.forEach(function (r) {
+      var rows = [row('状況', chip(r.status)), row('故障部位', partText(r)), row('故障状況', r.condition || '未記入')];
+      if (r.hospital) rows.push(row('病院名', r.hospital));
+      v.appendChild(el('section', 'card', [
+        el('p', 'at', r.ts.slice(11, 16) + ' の報告'),
+        el('dl', '', rows.slice(0, 3)),
+        el('dl', 'board', [ability('投げる', r.throwing), ability('打つ', r.batting), ability('走る', r.running), ability('守る', r.fielding)])
+      ].concat(rows[3] ? el('dl', '', rows[3]) : [])));
+    });
+    var b = el('button', 'primary', '過去のケガ');
+    b.type = 'button';
+    b.onclick = function () { go({ view: 'history', key: p.key }); };
+    v.appendChild(b);
+  }
+  function renderHistory(v) {
+    if (!history || history.key !== state.key) return v.appendChild(note('過去の報告を調べています。初回は少し時間がかかります。'));
+    if (!history.injuries.length) return v.appendChild(note('「最終」まで報告されたケガはありません。'));
+    history.injuries.forEach(function (x) {
+      var period = x.start
+        ? [x.duration, el('small', '', x.start + ' 〜 ' + x.end)]
+        : ['開始日不明', el('small', '', '「新規」の報告なし 〜 ' + x.end)];
+      v.appendChild(el('section', 'card', [
+        el('h2', '', x.condition || '未記入'),
+        el('dl', '', [row('故障期間', period), row('故障部位', partText(x)),
+          row('通院先', x.hospitals.length ? x.hospitals.map(function (h) { return el('div', '', h); }) : '記載なし')])
+      ]));
+    });
+  }
+  function passForm() {
+    var input = el('input'); input.type = 'password'; input.id = 'pass'; input.required = true; input.autocomplete = 'current-password';
+    var label = el('label', '', 'チームの合言葉'); label.htmlFor = 'pass';
+    var b = el('button', 'primary', '開く');
+    var f = el('form', '', [label, input, b]);
+    f.onsubmit = function (e) {
+      e.preventDefault();
+      if (busy) return;
+      passcode = input.value; loadToday();
+    };
+    return f;
+  }
+
+  $('refresh').onclick = function () {
+    loadToday();
+    if (state.view === 'history') loadHistory(); else history = null;
+  };
+  $('back').onclick = function () {
+    go(state.view === 'history' ? { view: 'detail', key: state.key } : { view: 'list', key: '' });
+  };
+  if (google.script.history) {
+    google.script.history.setChangeHandler(function (e) { apply(e.state && e.state.view ? e.state : { view: 'list', key: '' }); });
+  }
+  render();
+  loadToday();
+})();
+</script>
+</body>
+</html>

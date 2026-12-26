@@ -22,6 +22,9 @@ var AFTER_FINAL_DAYS = 30;     // 「最終」後の同じ部位の報告を同�
 var SAME_PART_DAYS = 180;      // 同じ部位の未完了のケガに結びつける間隔
 var OTHER_PART_DAYS = 60;      // 部位の表記が違うとき、直近のケガに結びつける間隔
 
+// 「過去のケガ」から除く体調不良の言葉（故障部位、または部位が「なし」のときの故障状況で判定）
+var ILLNESS = /体調不良|風邪|かぜ|カゼ|インフル|コロナ|発熱|胃腸炎|ノロウイルス|溶連菌|嘔吐|下痢|腹痛/;
+
 function doGet() {
   return HtmlService.createHtmlOutputFromFile('index')
     .setTitle('ケガ報告')
@@ -202,7 +205,7 @@ function groupToday_(rows, today) {
 
 /**
  * 1人分の報告を古い順にたどり、「新規」から「最終」までを1件のケガにまとめる。
- * 「最終」が出ていないケガは含めない。新しい順に返す。
+ * 「最終」が出ていないケガと体調不良は含めない。新しい順に返す。
  */
 function buildInjuries_(rows) {
   var seen = {};
@@ -223,7 +226,7 @@ function buildInjuries_(rows) {
     if (r.status === '最終') injury.final = r;
   });
 
-  return injuries.filter(function (x) { return x.final; })
+  return injuries.filter(function (x) { return x.final && !isIllness_(x.rows[0]); })
     .sort(function (a, b) { return a.final.ts < b.final.ts ? 1 : -1; })
     .map(function (x) {
       var hospitals = [];
@@ -248,7 +251,11 @@ function buildInjuries_(rows) {
 
 /** この報告が属するケガを探す。なければ null（新しいケガ）。 */
 function findInjury_(injuries, r) {
-  var recent = injuries.slice().sort(function (a, b) {
+  // 体調不良とケガは混ぜない。部位が「なし」の報告だけは、どちらの続きにもなりうる
+  var recent = injuries.filter(function (x) {
+    var ill = isIllness_(x.rows[0]);
+    return isIllness_(r) ? ill : !ill || noPart_(r);
+  }).sort(function (a, b) {
     return last_(a).ts < last_(b).ts ? 1 : -1;
   });
   var gap = function (x) { return days_(last_(x).ts, r.ts); };
@@ -263,6 +270,12 @@ function findInjury_(injuries, r) {
   return first(function (x) { return !x.final && same(x) && gap(x) <= SAME_PART_DAYS; }) ||
     first(function (x) { return x.final && same(x) && gap(x) <= AFTER_FINAL_DAYS; }) ||
     first(function (x) { return !x.final && gap(x) <= OTHER_PART_DAYS; });
+}
+
+function noPart_(r) { return /^(なし|特になし)?$/.test(nameKey_(r.part)); }
+
+function isIllness_(r) {
+  return ILLNESS.test(nameKey_(r.part)) || (noPart_(r) && ILLNESS.test(nameKey_(r.condition)));
 }
 
 function last_(injury) { return injury.rows[injury.rows.length - 1]; }
